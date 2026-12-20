@@ -3,15 +3,15 @@
 A shared breastfeeding log for two parents: one server and one iPhone Home Screen widget, which both phones run from this repo.
 
 - **`api/feeds.js`**: the server, a Vercel Function that stores the log in a private Vercel Blob store. Pushing to `main` deploys it.
-- **`widget/`**: the Claude Home Screen widget (`widget.js` + `widget.json`), in Hebrew. It shows which side is next and when the next feed is due (3 hours from the start of the last feed), a live timer, undo, reset, a message to send, and today's feeds.
+- **`widget/`**: the Claude Home Screen widget (`widget.js` + `widget.json`), in English (the message to send is in Hebrew). It shows which side is next and when the next feed is due (3 hours from the start of the last feed), a live timer, and today's feeds. The main view has only the side buttons, a message icon and a pencil; time fixes, undo and reset are in the pencil's fix view.
 
 ## How a feed is logged
 
 Every feed has three fields: side, start and end.
 
-1. Tap the side (שמאל / ימין) when the feed starts. The start time is stamped.
-2. While feeding, the widget shows **סיימתי**. Tap it when the feed ends. The end time is stamped.
-3. Tapped late? While feeding, **התחלתי לפני 5 / 10 / 15 / 30 ד׳** and **סיימתי לפני …** set the exact time in one tap. The large widget also has ±1 minute for the start.
+1. Tap the side (**Left** / **Right**) when the feed starts. The start time is stamped.
+2. While feeding, the widget shows **Done**. Tap it when the feed ends. The end time is stamped.
+3. Tapped late? The pencil opens the fix view: **−5** moves the time 5 minutes earlier, **+1** moves it 1 minute later. Medium fixes the start while feeding and the end afterwards; the large sizes show both, with −5, −1, +1 and +5. Undo and reset log are in the same view.
 
 A feed that was never ended stops counting as "in progress" 3 hours after its start. Undo takes back the last change for 15 minutes.
 
@@ -53,7 +53,7 @@ All calls need `?h=<household ID>`. A wrong ID returns 404.
 | Call | Does |
 |---|---|
 | `GET /api/feeds?h=…` | `{ feeds: [{ at, side, end?, t? }], clearedAt, undoUntil }` |
-| `POST /api/feeds?h=…&op=feed&side=L\|R` | starts a feed now (server clock); a second tap within 60 s is ignored |
+| `POST /api/feeds?h=…&op=feed&side=L\|R` | starts a feed now (server clock); a second tap within 60 s, on a feed still in progress, is ignored |
 | `POST /api/feeds?h=…&op=end[&ago=M]` | ends the last feed now, or M minutes ago; a second plain `end` changes nothing |
 | `POST /api/feeds?h=…&op=start&ago=M` | the last feed started M minutes ago |
 | `POST /api/feeds?h=…&op=nudge&field=at\|end&by=N` | moves the last feed's start or end by N minutes |

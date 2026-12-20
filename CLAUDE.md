@@ -34,4 +34,4 @@ These files can't be tested here. Claude's widget checker runs only in the Claud
 
 - Feed interval: `INTERVAL = 3h` (start to start), in `widget.js`.
 - Undo window: 15 min, in both `widget.js` (`UNDO`) and `api/feeds.js` (`UNDO_MS`). Keep them equal.
-- Double-tap guard: 60 s, on the server.
+- Double-tap guard: 60 s, only while that feed is still in progress, in both `widget.js` (`local`) and `api/feeds.js`.

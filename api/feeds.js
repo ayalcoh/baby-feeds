@@ -1,6 +1,6 @@
 // Shared feed log for the Feeding Clock widget. Every POST returns the whole log, like GET.
 // GET  /api/feeds?h=<id>                            -> { feeds: [{ at, side, end?, t? }], clearedAt, undoUntil }
-// POST /api/feeds?h=<id>&op=feed&side=L|R           -> starts a feed now (server clock); a second tap within 60 s is ignored
+// POST /api/feeds?h=<id>&op=feed&side=L|R           -> starts a feed now (server clock); a second tap within 60 s, on a feed still in progress, is ignored
 // POST /api/feeds?h=<id>&op=end[&ago=M]             -> ends the last feed now, or M minutes ago
 // POST /api/feeds?h=<id>&op=start&ago=M             -> the last feed started M minutes ago
 // POST /api/feeds?h=<id>&op=nudge&field=at|end&by=N -> moves the last feed's start or end by N minutes
@@ -61,7 +61,7 @@ export function apply(d, q, now) {
   };
   switch (q.op) {
     case "feed": {
-      if (last && now - (last.t ?? last.at) < DOUBLE_TAP_MS) break;
+      if (last && last.end == null && now - (last.t ?? last.at) < DOUBLE_TAP_MS) break; // a double tap on the same feed
       d.feeds = [...feeds, { at: now, side: q.side === "R" ? "R" : "L", t: now }].slice(-KEEP);
       break;
     }
