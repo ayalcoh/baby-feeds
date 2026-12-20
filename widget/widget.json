@@ -1,0 +1,38 @@
+{
+ "skill": "48b56b1a.fc7bec19",
+ "harness": "1.1",
+ "name": "Feeding Clock",
+ "prompt": "Home Screen widget that tells me when my newborn baby needs to breastfeed, and lets me message my wife, with a way to reset the feed log; my wife and I share one feed log",
+ "look": {
+  "level": 3,
+  "style": "Night crib moon",
+  "idea": "When the next feed is due, which side",
+  "hero": "Next feed time inside a gold moon ring that fills as time passes",
+  "archetype": "ring",
+  "palette": "deep blue ground, white ink, gold accent",
+  "type": "rounded"
+ },
+ "hosts": [
+  "baby-feeds-opal.vercel.app"
+ ],
+ "location": false,
+ "settings": [],
+ "connector": null,
+ "updates": [
+  {
+   "kind": "clock",
+   "origin": "inferred",
+   "every": "second"
+  },
+  {
+   "kind": "clock",
+   "origin": "inferred",
+   "every": 15
+  },
+  {
+   "kind": "poll",
+   "origin": "inferred",
+   "minutes": 15
+  }
+ ]
+}
