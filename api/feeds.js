@@ -6,7 +6,8 @@
 // POST /api/feeds?h=<id>&op=nudge&field=at|end&by=N -> moves the last feed's start or end by N minutes
 // POST /api/feeds?h=<id>&op=side&side=L|R           -> sets the side of the last feed
 // POST /api/feeds?h=<id>&op=undo                    -> takes back the last change (15 min window)
-// POST /api/feeds?h=<id>&op=reset                   -> clears the log (undo brings it back for 15 min)
+// POST /api/feeds?h=<id>&op=reset                   -> clears the log (undo brings it back for 15 min); the feeds stay in history
+// Feeds past the last KEEP and feeds cleared by reset move to `history`, shown by /api/history. Nothing is deleted.
 // A feed: at = start, end = end (missing while feeding or if never set), t = when it was logged.
 import { put, get } from "@vercel/blob";
 
@@ -19,15 +20,16 @@ const DOUBLE_TAP_MS = 60 * 1000;
 const TEST = false; // true only while testing writes with GET
 
 // Private store, read with useCache: false so a read always sees the latest write.
-async function read() {
+export async function read() {
   const r = await get(PATH, { access: "private", useCache: false });
   if (!r || r.statusCode !== 200) return parse(null);
   return parse(JSON.parse(await new Response(r.stream).text()));
 }
 
 // prev: the log before the last change, for undo. Older files kept only a cleared log, in `cleared`.
+// history: feeds that left `feeds` (past KEEP, or by reset). Never sent to the widget; the history page reads it.
 export function parse(d) {
-  const out = { feeds: Array.isArray(d?.feeds) ? d.feeds : [], prev: Array.isArray(d?.prev) ? d.prev : null, prevAt: d?.prevAt || 0, prevOp: d?.prevOp || null };
+  const out = { feeds: Array.isArray(d?.feeds) ? d.feeds : [], history: Array.isArray(d?.history) ? d.history : [], prev: Array.isArray(d?.prev) ? d.prev : null, prevAt: d?.prevAt || 0, prevOp: d?.prevOp || null };
   if (!out.prev && Array.isArray(d?.cleared) && d.cleared.length) Object.assign(out, { prev: d.cleared, prevAt: d.clearedAt || 0, prevOp: "reset" });
   return out;
 }
@@ -62,7 +64,9 @@ export function apply(d, q, now) {
   switch (q.op) {
     case "feed": {
       if (last && last.end == null && now - (last.t ?? last.at) < DOUBLE_TAP_MS) break; // a double tap on the same feed
-      d.feeds = [...feeds, { at: now, side: q.side === "R" ? "R" : "L", t: now }].slice(-KEEP);
+      const all = [...feeds, { at: now, side: q.side === "R" ? "R" : "L", t: now }];
+      if (all.length > KEEP) d.history = [...d.history, ...all.slice(0, all.length - KEEP)];
+      d.feeds = all.slice(-KEEP);
       break;
     }
     case "end": {
@@ -86,13 +90,17 @@ export function apply(d, q, now) {
       break;
     case "undo": {
       const had = !!d.prev;
-      if (d.prev && now - d.prevAt < UNDO_MS) d.feeds = d.prev;
+      if (d.prev && now - d.prevAt < UNDO_MS) {
+        d.feeds = d.prev;
+        const back = new Set(d.feeds.map(f => f.at)); // feeds the undone change had moved to history come back out of it
+        d.history = d.history.filter(f => !back.has(f.at));
+      }
       else if (!d.prev && last && last.t == null && now - last.at < UNDO_MS) d.feeds = feeds.slice(0, -1); // a feed logged before undo kept prev
       d.prev = null; d.prevAt = 0; d.prevOp = null;
       return had || d.feeds !== before;
     }
     case "reset":
-      if (feeds.length) d.feeds = [];
+      if (feeds.length) { d.history = [...d.history, ...feeds]; d.feeds = []; }
       break;
     default:
       return "bad";

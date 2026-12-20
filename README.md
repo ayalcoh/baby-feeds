@@ -15,6 +15,12 @@ Every feed has three fields: side, start and end.
 
 A feed that was never ended stops counting as "in progress" 3 hours after its start. Undo takes back the last change for 15 minutes.
 
+## Feed history
+
+Every feed is kept. The widget's log holds the last 200; older feeds, and feeds cleared by reset, move to a separate history on the server, and nothing is deleted.
+
+Open `https://baby-feeds-opal.vercel.app/api/history?h=<household ID>` in Safari to see every feed by day: start and end, side, length, and the time since the feed before. Share → Add to Home Screen keeps it one tap away. In the widget, the clock button in the pencil's fix view opens the same page.
+
 ## Install the widget on your iPhone
 
 Requirements: the Claude app on iOS 26.4 or later. You also need the household ID, which you get from whoever runs the server. Don't post it anywhere, because it's the only key to your log.
@@ -52,7 +58,8 @@ All calls need `?h=<household ID>`. A wrong ID returns 404.
 
 | Call | Does |
 |---|---|
-| `GET /api/feeds?h=…` | `{ feeds: [{ at, side, end?, t? }], clearedAt, undoUntil }` |
+| `GET /api/feeds?h=…` | `{ feeds: [{ at, side, end?, t? }], clearedAt, undoUntil }` (the last 200 feeds) |
+| `GET /api/history?h=…` | an HTML page with every feed, including history, by day |
 | `POST /api/feeds?h=…&op=feed&side=L\|R` | starts a feed now (server clock); a second tap within 60 s, on a feed still in progress, is ignored |
 | `POST /api/feeds?h=…&op=end[&ago=M]` | ends the last feed now, or M minutes ago; a second plain `end` changes nothing |
 | `POST /api/feeds?h=…&op=start&ago=M` | the last feed started M minutes ago |

@@ -7,6 +7,7 @@ const FIX_OPEN = 3 * MIN;       // the fix view closes by itself 3 minutes after
 // Your household ID goes here. It is the only key to your log, so it is kept out of the repo.
 const HOUSEHOLD = "PASTE_HOUSEHOLD_ID";
 const API = "https://baby-feeds-opal.vercel.app/api/feeds?h=" + HOUSEHOLD;
+const HISTORY = "https://baby-feeds-opal.vercel.app/api/history?h=" + HOUSEHOLD;
 const KEEP = 120;               // feeds kept in the log
 const FULL = { maxWidth: "infinity", maxHeight: "infinity" };
 const DAY = 86400000;
@@ -91,10 +92,12 @@ const resetBtn = (i, size) => round("trash", "Reset log", "reset", size, !i.feed
 const fixBtn = size => round("pencil-simple", "Fix times, undo or reset", "fix", size, false);
 const closeBtn = size => Button({ action: "close" }, Icon("check", { label: "Close", font: 17, weight: "bold", color: S.ground, width: size, height: size, background: INK, cornerRadius: size / 2 }));
 const undoBtn = (i, size) => round("arrow-bend-up-left", "Undo", "undo", size, !i.canUndo);
-// The fix view's own row: take back the last change, clear the log, close.
+// History: opens every past feed, by day, in Safari.
+const historyLink = size => Link(HISTORY, Icon("clock-counter-clockwise", { label: "Feed history", font: 17, color: INK, width: size, height: size, background: SOFT, cornerRadius: size / 2 }));
+// The fix view's own row: take back the last change, clear the log, history, close.
 // Small has room for one tool: the one that could act when the view opened, so undo never turns into reset under the finger.
 const tools = (i, size, one) => HStack({ spacing: 8, maxWidth: "infinity" },
-  one !== "reset" ? undoBtn(i, size) : null, one !== "undo" ? resetBtn(i, size) : null, Spacer({ minLength: 0 }), closeBtn(size));
+  one !== "reset" ? undoBtn(i, size) : null, one !== "undo" ? resetBtn(i, size) : null, historyLink(size), Spacer({ minLength: 0 }), closeBtn(size));
 
 // Between feeds: a side starts a feed, the next side filled. While feeding: "Done" ends it.
 const buttons = (i, h, wide, fixOn) => HStack({ spacing: 8, maxWidth: "infinity" },
@@ -118,6 +121,7 @@ const fixView = (i, wide) => { const f = i.last, fields = !f ? [] : f.end == nul
     Spacer({ minLength: 8 }),
     wide ? HStack({ spacing: 8, maxWidth: "infinity" },
       Button({ action: "undo", hidden: !i.canUndo }, pill("Undo", INK, { icon: "arrow-bend-up-left", height: 32, maxWidth: "infinity", padding: { horizontal: 12 }, background: SOFT })),
+      historyLink(32),
       main("OK", "close", {}, { icon: "check", height: 32, padding: { horizontal: 14 } })) : tools(i, 32)); };
 
 const head = (i, heroFont, wide) => VStack({ align: "leading", spacing: wide ? 2 : 0, ...LEFT },
