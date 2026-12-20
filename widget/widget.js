@@ -1,100 +1,147 @@
-// Baby feeding clock: when the baby last fed, which side, and when the next feed is due.
+// Baby feeding clock: which side is next and when the next feed is due.
+// Each feed has a side, a start and an end. A tap stamps the time; "started/finished X min ago" fixes a late tap.
 const INTERVAL = 3 * 3600000;   // time from the start of one feed to the start of the next
-const UNDO = 15 * 60000;
+const UNDO = 15 * 60000;        // the last change can be undone for 15 minutes (same as UNDO_MS on the server)
+const MIN = 60000;
+const FIX_START = 10 * MIN;     // in medium, the chips fix the start for the first 10 minutes of a feed, then the end
+const AGO = [5, 10, 15, 30];    // minutes for "started / finished ... ago"
 // Your household ID goes here. It is the only key to your log, so it is kept out of the repo.
 const HOUSEHOLD = "PASTE_HOUSEHOLD_ID";
 const API = "https://baby-feeds-opal.vercel.app/api/feeds?h=" + HOUSEHOLD;
-const undoEnd = s => Math.max((s.feeds ?? []).at(-1)?.at ?? 0, s.clearedAt ?? 0) + UNDO;        // a logged feed can be undone for 15 minutes
 const KEEP = 120;               // feeds kept in the log
 const FULL = { maxWidth: "infinity", maxHeight: "infinity" };
 const DAY = 86400000;
+const HE = "he-IL";
 const dayAt = (year, month, day) => Date.UTC(year, month - 1, day) / DAY;
 const FORMATS = new Map(), formatOf = (locale, options) => { const key = locale + JSON.stringify(options); if (!FORMATS.has(key)) FORMATS.set(key, new Intl.DateTimeFormat(locale, options)); return FORMATS.get(key); };
 const dayOf = (when, zone) => {
-  if (typeof when === "string" && /^\d{4}-\d{2}-\d{2}([T ][\d:.]+)?$/.test(when)) return dayAt(+when.slice(0, 4), +when.slice(5, 7), +when.slice(8, 10));
-  if (typeof when === "number" && Math.abs(when) < 1e7) return when;
-  const date = new Date(typeof when === "number" && when >= 1e9 && when < 4e9 ? when * 1000 : when ?? NaN), p = {};
+  const date = new Date(when ?? NaN), p = {};
   if (isNaN(date)) return NaN;
   for (const { type, value } of formatOf("en-US", { timeZone: zone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(date)) p[type] = +value;
   return dayAt(p.year, p.month, p.day);
 };
-const sayDay = (day, locale, options = { weekday: "short", month: "short", day: "numeric" }) => formatOf(locale, { ...options, timeZone: "UTC" }).format(new Date(day * DAY));
+const sayDay = (day, options) => formatOf(HE, { ...options, timeZone: "UTC" }).format(new Date(day * DAY));
 const midnights = (now, n = 3) => Array.from({ length: n }, (_, i) => { const d = new Date(now); return { at: new Date(d.getFullYear(), d.getMonth(), d.getDate() + i + 1).getTime() + 1000, state: {} }; });
-const system = ({ ground = { light: "#FFFFFF", dark: "#1F1F1F" }, well = { light: "#F4F4F4", dark: "#2C2C2C" }, ink = { light: "#1A1A1A", dark: "#EFEFEF" }, gray = { light: "#1A1A1AB3", dark: "#EFEFEFB3" }, accent = ink, muted = { light: "#1A1A1A9E", dark: "#EFEFEF8C" } } = {}) => {
+const system = ({ ground, ink, gray, accent = ink, muted }) => {
   const t = (s, font, weight, o = {}) => Text(String(s), { font, weight, color: ink, lineLimit: 1, ...o }), pill = (label, color, { icon, font = 15, ...o }) => HStack({ spacing: 6, clip: "capsule", ...o }, icon ? Icon(icon, { font: 17, weight: "semibold", color }) : null, t(label, font, "semibold", { color, padding: { trailing: icon ? 4 : 0 } }));
-  return { ground, well, ink, gray, accent, muted, t, pill, second: (s, font = 15, o = {}) => t(s, font, "regular", { color: gray, ...o }),
+  return { ground, ink, gray, accent, muted, t, pill, second: (s, font = 15, o = {}) => t(s, font, "regular", { color: gray, ...o }),
     main: (label, action, args, o = {}) => Button({ action, args }, pill(label, ground, { height: 40, padding: { horizontal: 16 }, background: ink, ...o })),
     quiet: (label, action, args, o = {}) => Button({ action, args }, pill(label, ink, { height: 32, padding: { horizontal: 12 }, border: { color: { color: ink, opacity: 0.2 }, width: 1 }, ...o })),
     root: { containerBackground: { linear: [ground, ground] }, tint: accent, color: ink, lineGap: 3, padding: 4, ...FULL } }; };
-const S = system({ ground: { light: "#2046B4", dark: "#132D77" }, well: { light: "#173796", dark: "#0B1F5B" }, ink: { light: "#FFFFFF", dark: "#FFFFFF" }, gray: { light: "#FFFFFFC7", dark: "#FFFFFFB8" }, accent: { light: "#F6DA6F", dark: "#F6DA6F" }, muted: { light: "#FFFFFFBF", dark: "#FFFFFF9E" } });
+const S = system({ ground: { light: "#2046B4", dark: "#132D77" }, ink: { light: "#FFFFFF", dark: "#FFFFFF" }, gray: { light: "#FFFFFFC7", dark: "#FFFFFFB8" }, accent: { light: "#F6DA6F", dark: "#F6DA6F" }, muted: { light: "#FFFFFFBF", dark: "#FFFFFF9E" } });
 const { t, second, main, quiet, pill, root, ink: INK, accent: GOLD } = S;
 const LEFT = { maxWidth: "infinity", frameAlign: "leading", textAlign: "leading" };
-const SIDE = { L: "Left", R: "Right" };
+const SIDE = { L: "שמאל", R: "ימין" };
+const other = side => side === "L" ? "R" : "L";
+const dur = ms => { const m = Math.max(0, Math.round(ms / MIN)), h = Math.floor(m / 60); return h ? h + ":" + String(m % 60).padStart(2, "0") + " ש׳" : m + " דק׳"; };
 
 const info = ctx => {
-  const feeds = ctx.state.feeds ?? [], last = feeds.at(-1) ?? null, now = ctx.now;
-  const clock = ms => formatOf(ctx.locale, { hour: "numeric", minute: "2-digit", hour12: ctx.units.hours === 12, timeZone: ctx.timeZone }).format(new Date(ms));
-  const nextAt = last ? last.at + INTERVAL : null, due = last && now >= nextAt;
-  const nextSide = last ? (last.side === "L" ? "R" : "L") : "L";
+  const s = ctx.state, feeds = s.feeds ?? [], last = feeds.at(-1) ?? null, now = ctx.now;
+  // Times without AM/PM: the log only spans a few hours, and Hebrew rows stay short.
+  const clock = ms => formatOf(HE, { hour: ctx.units?.hours === 12 ? "numeric" : "2-digit", minute: "2-digit", hourCycle: ctx.units?.hours === 12 ? "h12" : "h23", timeZone: ctx.timeZone }).formatToParts(new Date(ms)).filter(p => p.type !== "dayPeriod").map(p => p.value).join("").trim();
+  const span = f => clock(f.at) + (f.end != null ? "–" + clock(f.end) : "");
+  const feeding = !!last && last.end == null && now - last.at < INTERVAL;
+  const nextAt = last ? last.at + INTERVAL : null, due = !!last && now >= nextAt;
+  const nextSide = last ? other(last.side) : "L";
+  const fixStart = feeding && now - (last.t ?? last.at) < FIX_START;
   const today = dayOf(now, ctx.timeZone), todayCount = feeds.filter(f => dayOf(f.at, ctx.timeZone) === today).length;
-  const canUndo = undoEnd(ctx.state) > now;
+  const canUndo = (s.undoUntil ?? 0) > now;
   const frac = last ? Math.min(1, Math.max(0, (now - last.at) / INTERVAL)) : 0;
-  const hero = !last ? "—" : due ? "Now" : clock(nextAt);
-  const lastLine = last ? SIDE[last.side] + " at " + clock(last.at) : "No feeds yet";
-  const msg = last ? "Baby feed " + (due ? "is due now" : "due at " + clock(nextAt)) + ". Last fed " + clock(last.at) + " (" + SIDE[last.side] + "). Next side: " + SIDE[nextSide] + "." : "Time to feed the baby.";
-  const wa = "https://wa.me/?text=" + encodeURIComponent(msg);
-  return { now, feeds, last, nextAt, due, nextSide, todayCount, canUndo, frac, hero, lastLine, clock, wa, today };
+  const hero = !last ? "—" : due ? "עכשיו" : clock(nextAt);
+  const next = "הבאה: " + (due ? "עכשיו" : clock(nextAt)) + ", צד " + SIDE[nextSide];
+  const msg = !last ? "🍼 עוד לא נרשמו הנקות"
+    : feeding ? "🍼 מניקה עכשיו: צד " + SIDE[last.side] + ", מ-" + clock(last.at) + "\n" + next
+    : "🍼 עדכון הנקה\nאחרונה: צד " + SIDE[last.side] + ", " + span(last) + (last.end != null ? " (" + dur(last.end - last.at) + ")" : "") + "\n" + next;
+  return { now, feeds, last, nextAt, due, nextSide, feeding, fixStart, todayCount, canUndo, frac, hero, clock, span, today, wa: "https://wa.me/?text=" + encodeURIComponent(msg) };
 };
-const dur = ms => { const m = Math.round(ms / 60000), h = Math.floor(m / 60); return h ? h + "h " + String(m % 60).padStart(2, "0") + "m" : m + "m"; };
 
-// The moon ring: fills in gold as the time to the next feed runs out.
+// The moon ring: fills in gold as the time to the next feed runs out. Inside: time since the feed started.
 const ring = (d, lw, i, font) => ZStack({ width: d, height: d },
   Circle({ stroke: { color: INK, opacity: 0.18 }, lineWidth: lw }),
   Circle({ trim: [0, Math.max(0.01, i.frac)], stroke: GOLD, lineWidth: lw, lineCap: "round", rotation: -90, hidden: !i.last }),
   VStack({ spacing: 4 },
-    Icon("moon", { font: 28, style: "fill", color: GOLD, label: i.due ? "Feed due" : "Since last feed" }),
-    !i.last ? t("—", font, "bold") : i.now - i.last.at >= 10 * 3600000 ? t("10h+", font, "bold")
+    Icon("moon", { font: 28, style: "fill", color: GOLD, label: i.feeding ? "מניקה" : i.due ? "הגיע זמן הנקה" : "מאז תחילת ההנקה" }),
+    !i.last ? t("—", font, "bold") : i.now - i.last.at >= 10 * 3600000 ? t("10+ ש׳", font, "bold")
       : Text({ date: i.last.at, style: "timer" }, { font, weight: "bold", monospacedDigit: true, color: INK, textAlign: "center", lineLimit: 1, minScale: 0.8, width: d - 2 * lw - 4 })));
 
 const wifeLink = (i, wide) => Link(i.wa, wide
-  ? pill("Message", INK, { icon: "chat", height: 40, fixedSize: true, padding: { horizontal: 14 }, border: { color: { color: INK, opacity: 0.2 }, width: 1 } })
-  : Icon("chat", { label: "Message wife", font: 17, color: INK, width: 36, height: 32, border: { color: { color: INK, opacity: 0.2 }, width: 1 }, cornerRadius: 16 }));
+  ? pill("הודעה", INK, { icon: "chat", height: 40, fixedSize: true, padding: { horizontal: 14 }, border: { color: { color: INK, opacity: 0.2 }, width: 1 } })
+  : Icon("chat", { label: "הודעה לאשתי", font: 17, color: INK, width: 36, height: 32, border: { color: { color: INK, opacity: 0.2 }, width: 1 }, cornerRadius: 16 }));
 
+const round = (icon, label, action, size, hidden, args) => Button({ action, args, hidden },
+  Icon(icon, { label, font: 17, color: INK, width: size, height: size, border: { color: { color: INK, opacity: 0.2 }, width: 1 }, cornerRadius: size / 2 }));
 // Clears the log. Undo brings it back for 15 minutes.
-const resetBtn = (i, size) => Button({ action: "reset", hidden: !i.feeds.length },
-  Icon("arrow-counter-clockwise", { label: "Reset log", font: 17, color: INK, width: size, height: size, border: { color: { color: INK, opacity: 0.2 }, width: 1 }, cornerRadius: size / 2 }));
+const resetBtn = (i, size) => round("arrow-counter-clockwise", "איפוס היומן", "reset", size, !i.feeds.length);
+const undoBtn = (i, size) => round("arrow-bend-up-left", "ביטול", "undo", size, !i.canUndo);
 
-const buttons = (i, h, wide) => i.canUndo
-  ? HStack({ spacing: 8, maxWidth: "infinity" }, quiet("Undo", "undo", {}, { icon: "arrow-bend-up-left", height: h, maxWidth: "infinity" }), wifeLink(i, wide))
+// Between feeds: a side button starts a feed. While feeding: "Done" ends it.
+const buttons = (i, h, wide) => i.feeding
+  ? HStack({ spacing: 8, maxWidth: "infinity" }, main("סיימתי", "end", {}, { icon: "check", height: h, maxWidth: "infinity" }), undoBtn(i, h))
+  : i.canUndo
+  ? HStack({ spacing: 8, maxWidth: "infinity" }, quiet("ביטול", "undo", {}, { icon: "arrow-bend-up-left", height: h, maxWidth: "infinity" }), wifeLink(i, wide))
   : HStack({ spacing: 8, maxWidth: "infinity" }, ["L", "R"].map(s => (s === i.nextSide ? main : quiet)(SIDE[s], "feed", { side: s }, { height: h, maxWidth: "infinity", padding: { horizontal: wide ? 12 : 8 } })), wide ? wifeLink(i, wide) : resetBtn(i, h));
 
-const head = (i, heroFont, line2) => VStack({ align: "leading", spacing: 2, ...LEFT },
-  second(i.due ? "Feed due" : "Next feed", 15),
-  t(i.hero, heroFont, "bold", { color: i.due ? GOLD : INK, accentable: true, contentTransition: "numericText", minScale: 0.8 }),
-  VStack({ align: "leading", spacing: 8, padding: { top: 4 } }, second(i.last ? "Fed " + SIDE[i.last.side].toLowerCase() + " " + i.clock(i.last.at) : "No feeds yet", line2), heroFont > 28 ? second(i.last ? SIDE[i.nextSide] + " side next" : "Sides alternate", line2) : null));
+// "I started / finished X minutes ago", for a tap that came late.
+const agoRow = kind => { const word = kind === "began" ? "התחלתי" : "סיימתי"; return HStack({ spacing: 6, height: 32, maxWidth: "infinity" },
+  second(word + "\nלפני", 13, { width: 52, lineLimit: 2, lineGap: 0, frameAlign: "leading", textAlign: "leading" }),
+  AGO.map(m => Button({ action: kind === "began" ? "began" : "end", args: { ago: m }, label: word + " לפני " + m + " דקות" },
+    pill(m + " ד׳", INK, { font: 13, height: 32, maxWidth: "infinity", padding: { horizontal: 4 }, border: { color: { color: INK, opacity: 0.2 }, width: 1 } })))); };
+
+// While feeding, large sizes show every way to fix the times in place of the list.
+const fixPanel = i => VStack({ align: "leading", spacing: 12, ...FULL },
+  second("תיקון שעות", 15),
+  agoRow("began"), agoRow("end"),
+  HStack({ spacing: 8, height: 32, maxWidth: "infinity" },
+    t("התחלה " + i.clock(i.last.at), 15, "semibold", { ...LEFT, monospacedDigit: true }),
+    round("minus", "התחלה דקה אחת מוקדם יותר", "nudge", 32, false, { by: -1 }), round("plus", "התחלה דקה אחת מאוחר יותר", "nudge", 32, false, { by: 1 })),
+  Spacer({ minLength: 0 }));
+
+const head = (i, heroFont, line) => VStack({ align: "leading", spacing: 2, ...LEFT },
+  second(i.feeding ? "מניקה עכשיו" : i.due ? "הגיע זמן הנקה" : "ההנקה הבאה", 15),
+  t(i.feeding ? "צד " + SIDE[i.last.side] : i.hero, heroFont, "bold", { color: i.due && !i.feeding ? GOLD : INK, accentable: true, contentTransition: "numericText", minScale: 0.8 }),
+  t(i.feeding ? "מ-" + i.clock(i.last.at) + " · הבאה " + i.clock(i.nextAt) : i.last ? "צד " + SIDE[i.nextSide] : "עוד אין הנקות", line, "semibold", { color: i.feeding ? S.gray : GOLD, minScale: 0.85, padding: { top: 4 } }),
+  heroFont > 28 ? second(!i.last ? "כל 3 שעות" : i.feeding ? "התחלה " + i.clock(i.last.at) : "אחרונה: " + i.span(i.last), line, { minScale: 0.85, padding: { top: 6 } }) : null);
 
 const rowsList = (ctx, i, avail) => {
-  if (!i.feeds.length) return VStack({ spacing: 8, ...FULL }, Icon("moon-stars", { font: 28, style: "duotone", color: INK, fill: GOLD }), second("Every 3 hours, sides alternate", 15, { textAlign: "center" }));
+  if (!i.feeds.length) return VStack({ spacing: 8, ...FULL }, Icon("moon-stars", { font: 28, style: "duotone", color: INK, fill: GOLD }), second("כל 3 שעות, הצדדים מתחלפים", 15, { textAlign: "center" }));
   const n = Math.max(1, Math.min(12, Math.floor((avail - 32) / 32))), h = (avail - 32) / n;
   const list = [...i.feeds].reverse().slice(0, 40);
-  const row = (f, k) => { const prev = list[k + 1]; return HStack({ spacing: 8, height: h, maxWidth: "infinity" },
-    t(i.clock(f.at), 15, "semibold", { width: 86, frameAlign: "leading" }),
+  const row = f => HStack({ spacing: 8, height: h, maxWidth: "infinity" },
+    t(i.span(f), 15, "semibold", { width: 118, frameAlign: "leading", monospacedDigit: true }),
     second(SIDE[f.side], 15, LEFT),
-    t(prev ? dur(f.at - prev.at) + " gap" : "", 13, "regular", { color: S.muted, fixedSize: true })); };
+    t(f.end != null ? dur(f.end - f.at) : "", 13, "regular", { color: S.muted, fixedSize: true }));
   return List({ id: "feeds", spacing: 0 },
-    Header({ height: 32, spacing: 8 }, t(i.todayCount ? "Today: " + i.todayCount + (i.todayCount === 1 ? " feed" : " feeds") : "No feeds today yet", 17, "semibold", { ...LEFT, minScale: 0.8 }), resetBtn(i, 32)),
+    Header({ height: 32, spacing: 8 }, t(!i.todayCount ? "עוד אין הנקות היום" : i.todayCount === 1 ? "הנקה אחת היום" : "היום: " + i.todayCount + " הנקות", 17, "semibold", { ...LEFT, minScale: 0.8 }), resetBtn(i, 32)),
     list.map(row));
 };
 
-const week = (ctx, i, w) => {
+const week = (ctx, i) => {
   const days = Array.from({ length: 7 }, (_, k) => i.today - 6 + k), counts = days.map(d => i.feeds.filter(f => dayOf(f.at, ctx.timeZone) === d).length);
   const max = Math.max(8, ...counts), bw = 14, bh = 52;
-  return VStack({ align: "leading", spacing: 8, maxWidth: "infinity" }, second("Feeds per day", 15),
+  return VStack({ align: "leading", spacing: 8, maxWidth: "infinity" }, second("הנקות ביום", 15),
     HStack({ spacing: 0, maxWidth: "infinity" }, days.map((d, k) => VStack({ spacing: 4, maxWidth: "infinity" },
       t(String(counts[k]), 13, "semibold", { color: counts[k] ? INK : S.muted }),
       ZStack({ align: "bottom", width: bw, height: bh }, Capsule({ fill: counts[k] ? GOLD : { color: INK, opacity: 0.25 }, width: bw, height: Math.max(bw, counts[k] / max * bh) })),
-      t(sayDay(d, ctx.locale, { weekday: "narrow" }), 13, "regular", { color: k === 6 ? INK : S.muted })))));
+      t(sayDay(d, { weekday: "narrow" }), 13, "regular", { color: k === 6 ? INK : S.muted })))));
 };
+
+// The local copy of a change, so the screen moves at once. The server's answer replaces it.
+function local(s, op, a, now) {
+  const before = s.feeds ?? [], last = before.at(-1), prev = before.at(-2);
+  const edit = ch => {
+    if (!last) return before;
+    const f = { ...last, ...ch };
+    f.at = Math.min(now, Math.max(prev ? prev.at + MIN : 0, f.at));
+    if (f.end != null) f.end = Math.min(now, Math.max(f.at, f.end));
+    return [...before.slice(0, -1), f];
+  };
+  const feeds = op === "feed" ? (last && now - (last.t ?? last.at) < 60000 ? before : [...before, { at: now, side: a.side, t: now }].slice(-KEEP))
+    : op === "end" ? (!last || (last.end != null && a.ago == null) ? before : edit({ end: now - (a.ago ?? 0) * MIN }))
+    : op === "start" ? edit({ at: now - a.ago * MIN })
+    : op === "nudge" ? edit({ at: (last?.at ?? 0) + a.by * MIN })
+    : op === "reset" ? [] : before;
+  if (feeds !== before) { s.prev = before; s.undoUntil = now + UNDO; s.feeds = feeds; }
+}
 
 // The shared log on our own server: both phones read and write the same feeds.
 // The server stamps each feed with its own clock and keeps the 15-minute undo window.
@@ -104,73 +151,91 @@ async function sync(ctx, op, args = "") {
   const d = await r.json();
   if (!Array.isArray(d?.feeds)) { if (op) return; throw new Error("bad reply for feeds"); }
   ctx.state.feeds = d.feeds.slice(-KEEP);
-  ctx.state.clearedAt = d.clearedAt || 0;
-  if (!ctx.state.clearedAt) ctx.state.cleared = null;
+  ctx.state.undoUntil = d.undoUntil || 0;
+  if (!op || !ctx.state.undoUntil) ctx.state.prev = null; // the local copy for undo is only good right after our own change
 }
+const ago = a => Math.max(0, Math.min(180, Math.round(+a?.ago || 0)));
 
 widget = {
   layout: 2,
-  initialState: { feeds: [], clearedAt: 0, cleared: null },
+  initialState: { feeds: [], undoUntil: 0, prev: null },
   refreshMinutes: 15,
   async load(ctx) { await sync(ctx); },
   actions: {
     // Each action changes the screen at once, then the server's answer (the shared truth) replaces it.
     async feed(ctx, a) {
-      const s = ctx.state, last = (s.feeds ?? []).at(-1);
-      const side = a?.side === "R" || a?.side === "L" ? a.side : last ? (last.side === "L" ? "R" : "L") : "L";
-      if (!(last && ctx.now - last.at < 60000)) s.feeds = [...(s.feeds ?? []), { at: ctx.now, side }].slice(-KEEP);
-      s.clearedAt = 0;
+      const last = (ctx.state.feeds ?? []).at(-1);
+      const side = a?.side === "R" || a?.side === "L" ? a.side : last ? other(last.side) : "L";
+      local(ctx.state, "feed", { side }, ctx.now);
       await sync(ctx, "feed", "&side=" + side);
     },
-    async reset(ctx) {
-      const s = ctx.state;
-      if (s.feeds?.length) { s.cleared = s.feeds; s.feeds = []; s.clearedAt = ctx.now; }
-      await sync(ctx, "reset");
+    async end(ctx, a) {
+      const m = a?.ago == null ? null : ago(a);
+      local(ctx.state, "end", { ago: m }, ctx.now);
+      await sync(ctx, "end", m == null ? "" : "&ago=" + m);
     },
+    async began(ctx, a) { const m = ago(a); local(ctx.state, "start", { ago: m }, ctx.now); await sync(ctx, "start", "&ago=" + m); },
+    async nudge(ctx, a) { const by = a?.by === 1 ? 1 : -1; local(ctx.state, "nudge", { by }, ctx.now); await sync(ctx, "nudge", "&field=at&by=" + by); },
+    async reset(ctx) { local(ctx.state, "reset", {}, ctx.now); await sync(ctx, "reset"); },
     async undo(ctx) {
-      const s = ctx.state, last = (s.feeds ?? []).at(-1);
-      if (s.clearedAt && ctx.now - s.clearedAt < UNDO && s.cleared?.length) s.feeds = s.cleared;
-      else if (last && ctx.now - last.at < UNDO) s.feeds = s.feeds.slice(0, -1);
-      s.cleared = null; s.clearedAt = 0;
+      const s = ctx.state;
+      if (s.prev && (s.undoUntil ?? 0) > ctx.now) s.feeds = s.prev;
+      s.prev = null; s.undoUntil = 0;
       await sync(ctx, "undo");
     },
-    async refresh(ctx) { await sync(ctx); },
   },
+  leftOut: { small: ["began", "nudge"], medium: ["nudge"] },
   timeline(ctx) {
-    const last = (ctx.state.feeds ?? []).at(-1), out = [];
-    if (last) for (let at = ctx.now + 15 * 60000; at <= last.at + INTERVAL + 15 * 60000 && out.length < 24; at += 15 * 60000) out.push({ at, state: {} });
+    const s = ctx.state, last = (s.feeds ?? []).at(-1), out = [];
+    if (last) for (let at = ctx.now + 15 * MIN; at <= last.at + INTERVAL + 15 * MIN && out.length < 24; at += 15 * MIN) out.push({ at, state: {} });
     if (last && last.at + INTERVAL > ctx.now) out.push({ at: last.at + INTERVAL + 1000, state: {} });
-    if (undoEnd(ctx.state) > ctx.now) out.push({ at: undoEnd(ctx.state) + 1000, state: {} });
+    if (last && last.end == null && (last.t ?? last.at) + FIX_START > ctx.now) out.push({ at: (last.t ?? last.at) + FIX_START + 1000, state: {} });
+    if ((s.undoUntil ?? 0) > ctx.now) out.push({ at: s.undoUntil + 1000, state: {} });
     return [...out, ...midnights(ctx.now, 2)].sort((a, b) => a.at - b.at);
   },
-  relevantNow(ctx) { const last = (ctx.state.feeds ?? []).at(-1); return !!last && ctx.now >= last.at + INTERVAL - 15 * 60000 && ctx.now <= last.at + INTERVAL + 3600000; },
+  relevantNow(ctx) { const i = info(ctx); return i.feeding || (!!i.last && ctx.now >= i.nextAt - 15 * MIN && ctx.now <= i.nextAt + 3600000); },
   render(ctx) {
     const i = info(ctx), f = ctx.family, W = ctx.width, H = ctx.height, base = { ...root, design: "rounded", align: "leading", spacing: 0 };
-    if (f === "small") return VStack(base,
-      second(i.due || !i.last ? (i.due ? "Feed due" : "Next feed") : "Next feed" + (/[AP]M$/i.test(i.hero) ? " · " + i.hero.slice(-2) : ""), 15), t(i.hero.replace(/\s?[AP]M$/i, ""), 28, "bold", { color: i.due ? GOLD : INK, accentable: true, contentTransition: "numericText" }),
-      second(i.last ? "Fed " + i.clock(i.last.at) : "No feeds yet", 15, { minScale: 0.85 }), Spacer({ minLength: 0 }),
-      i.canUndo ? quiet("Undo", "undo", {}, { icon: "arrow-bend-up-left", height: 36, maxWidth: "infinity", margin: { horizontal: -4 } })
-        : HStack({ spacing: 8, maxWidth: "infinity", margin: { horizontal: -4 } }, main(SIDE[i.nextSide], "feed", { side: i.nextSide }, { height: 36, maxWidth: "infinity", padding: { horizontal: 8 } }), resetBtn(i, 36)));
-    if (f === "medium") return HStack({ ...base, spacing: 16 }, ring(120, 10, i, 17),
-      ZStack({ align: "topTrailing", ...FULL }, VStack({ align: "leading", spacing: 0, ...FULL }, head(i, 28, 15), Spacer({ minLength: 4 }), buttons(i, 32, false)), i.canUndo ? null : wifeLink(i, false)));
+    if (f === "small") return i.feeding
+      ? VStack(base, second("מניקה · " + SIDE[i.last.side], 15),
+        Text({ date: i.last.at, style: "timer" }, { font: 28, weight: "bold", monospacedDigit: true, color: INK, lineLimit: 1, minScale: 0.8, accentable: true }),
+        second("הבאה " + i.clock(i.nextAt), 15, { minScale: 0.85 }), Spacer({ minLength: 0 }),
+        HStack({ spacing: 8, maxWidth: "infinity", margin: { horizontal: -4 } }, main("סיימתי", "end", {}, { height: 36, maxWidth: "infinity", padding: { horizontal: 8 } }), undoBtn(i, 36)))
+      : VStack(base, second(i.due ? "הגיע זמן הנקה" : "ההנקה הבאה", 15),
+        t(i.hero, 28, "bold", { color: i.due ? GOLD : INK, accentable: true, contentTransition: "numericText", minScale: 0.8 }),
+        t(i.last ? "צד " + SIDE[i.nextSide] : "עוד אין הנקות", 15, "semibold", { color: GOLD, minScale: 0.85 }), Spacer({ minLength: 0 }),
+        i.canUndo ? quiet("ביטול", "undo", {}, { icon: "arrow-bend-up-left", height: 36, maxWidth: "infinity", margin: { horizontal: -4 } })
+          : HStack({ spacing: 8, maxWidth: "infinity", margin: { horizontal: -4 } }, main(SIDE[i.nextSide], "feed", { side: i.nextSide }, { height: 36, maxWidth: "infinity", padding: { horizontal: 8 } }), resetBtn(i, 36)));
+    if (f === "medium") return i.feeding
+      ? VStack(base,
+        HStack({ spacing: 8, maxWidth: "infinity" }, t("מניקה · צד " + SIDE[i.last.side], 20, "bold", { ...LEFT, minScale: 0.8 }),
+          Text({ date: i.last.at, style: "timer" }, { font: 20, weight: "bold", monospacedDigit: true, color: GOLD, lineLimit: 1, fixedSize: true })),
+        second("מ-" + i.clock(i.last.at) + " · הבאה " + i.clock(i.nextAt), 15, { minScale: 0.85 }), Spacer({ minLength: 4 }),
+        agoRow(i.fixStart ? "began" : "end"), Spacer({ minLength: 4 }), buttons(i, 32, false))
+      : HStack({ ...base, spacing: 16 }, ring(120, 10, i, 17),
+        ZStack({ align: "topTrailing", ...FULL }, VStack({ align: "leading", spacing: 0, ...FULL }, head(i, 28, 15), Spacer({ minLength: 4 }), buttons(i, 32, false)), i.canUndo ? null : wifeLink(i, false)));
     const top = (d, heroFont) => HStack({ spacing: 16, height: d, maxWidth: "infinity" }, ring(d, d < 110 ? 8 : 10, i, d < 110 ? 17 : 20), head(i, heroFont, 15));
+    const body = avail => i.feeding ? fixPanel(i) : rowsList(ctx, i, avail);
     if (f === "extraWide") { const cw = (W - 40 - 32) / 2; return HStack({ ...base, spacing: 32, align: "top" },
-      VStack({ spacing: 0, width: cw, maxHeight: "infinity" }, top(124, 34), Spacer({ minLength: 12 }), week(ctx, i, cw), Spacer({ minLength: 12 }), buttons(i, 40, true)),
-      VStack({ spacing: 0, width: cw, maxHeight: "infinity" }, rowsList(ctx, i, H - 40))); }
+      VStack({ spacing: 0, width: cw, maxHeight: "infinity" }, top(124, 34), Spacer({ minLength: 12 }), week(ctx, i), Spacer({ minLength: 12 }), buttons(i, 40, true)),
+      VStack({ spacing: 0, width: cw, maxHeight: "infinity" }, body(H - 40))); }
     const xl = f === "extraLarge", T = xl ? 124 : 96, gap = xl ? 16 : 8, used = T + gap + 40 + gap + (xl ? 104 + 16 : 0);
     return VStack({ ...base, spacing: 0 }, top(T, xl ? 34 : 28), Spacer({ minLength: gap }), buttons(i, 40, true), Spacer({ minLength: gap }),
-      xl ? week(ctx, i, W - 40) : null, xl ? Spacer({ minLength: 16 }) : null, rowsList(ctx, i, H - 40 - used));
+      xl ? week(ctx, i) : null, xl ? Spacer({ minLength: 16 }) : null, body(H - 40 - used));
   },
   extraWide: ctx => widget.render(ctx),
   lockScreen: {
-    circular: ctx => { const i = info(ctx); return i.last && !i.due
-      ? Gauge({ value: i.frac, min: 0, max: 1, valueLabel: i.clock(i.nextAt).replace(/\s?[AP]M$/i, ""), label: Icon("baby", { label: "Next feed" }), style: "circularCapacity" })
-      : VStack({ spacing: 0 }, Icon("baby", { font: 20, label: "Feed" }), Text(i.last ? "Now" : "—", { font: 15, weight: "semibold", lineLimit: 1, minScale: 0.6 })); },
+    circular: ctx => { const i = info(ctx); return i.last && !i.due && !i.feeding
+      ? Gauge({ value: i.frac, min: 0, max: 1, valueLabel: i.clock(i.nextAt), label: Icon("baby", { label: "ההנקה הבאה" }), style: "circularCapacity" })
+      : VStack({ spacing: 0 }, Icon("baby", { font: 20, label: "הנקה" }), Text(i.feeding ? SIDE[i.last.side] : i.last ? "עכשיו" : "—", { font: 15, weight: "semibold", lineLimit: 1, minScale: 0.6 })); },
     rectangular: ctx => { const i = info(ctx); return VStack({ align: "leading", spacing: 0, maxWidth: "infinity", frameAlign: "leading" },
-      Text(i.due ? "Feed due now" : "Next feed", { font: 15, weight: "semibold", lineLimit: 1 }),
-      Text(i.last ? (i.due ? "" : i.clock(i.nextAt) + " · ") + SIDE[i.nextSide] + " side" : "No feeds yet", { font: 15, lineLimit: 1, minScale: 0.6 }),
+      Text(i.feeding ? "מניקה · צד " + SIDE[i.last.side] : i.due ? "הגיע זמן הנקה" : "ההנקה הבאה", { font: 15, weight: "semibold", lineLimit: 1, minScale: 0.6 }),
+      Text(!i.last ? "עוד אין הנקות" : i.feeding ? "מ-" + i.clock(i.last.at) : (i.due ? "" : i.clock(i.nextAt) + " · ") + "צד " + SIDE[i.nextSide], { font: 15, lineLimit: 1, minScale: 0.6 }),
       i.last ? Progress({ timerInterval: [i.last.at, i.nextAt] }) : null); },
-    inline: ctx => { const i = info(ctx); return Text(!i.last ? "No feeds yet" : i.due ? "Feed due now" : "Feed at " + i.clock(i.nextAt)); },
+    inline: ctx => { const i = info(ctx); return Text(!i.last ? "עוד אין הנקות" : i.feeding ? "מניקה · " + SIDE[i.last.side] : i.due ? "הנקה עכשיו · " + SIDE[i.nextSide] : "הנקה " + i.clock(i.nextAt) + " · " + SIDE[i.nextSide]); },
   },
-  control: ctx => { const i = info(ctx); return { title: "Log a feed", value: i.last ? "Next " + i.clock(i.nextAt) : "No feeds yet", icon: "baby", action: "feed", args: { side: i.nextSide } }; },
+  // The button starts a feed on the next side, or ends the one in progress.
+  control: ctx => { const i = info(ctx); return i.feeding
+    ? { title: "סיום הנקה", value: "מ-" + i.clock(i.last.at), icon: "check", action: "end" }
+    : { title: "התחלת הנקה", value: i.last ? "צד " + SIDE[i.nextSide] : "עוד אין הנקות", icon: "baby", action: "feed" }; },
 };

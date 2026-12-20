@@ -1,23 +1,35 @@
-// Shared feed log for the Feeding Clock widget.
-// GET  /api/feeds?h=<id>                 -> { feeds: [{ at, side }], clearedAt }
-// POST /api/feeds?h=<id>&op=feed&side=L  -> logs a feed now (server clock)
-// POST /api/feeds?h=<id>&op=undo         -> brings back a reset log, or removes the last feed (15 min window)
-// POST /api/feeds?h=<id>&op=reset        -> clears the log (undo restores it for 15 min)
+// Shared feed log for the Feeding Clock widget. Every POST returns the whole log, like GET.
+// GET  /api/feeds?h=<id>                            -> { feeds: [{ at, side, end?, t? }], clearedAt, undoUntil }
+// POST /api/feeds?h=<id>&op=feed&side=L|R           -> starts a feed now (server clock); a second tap within 60 s is ignored
+// POST /api/feeds?h=<id>&op=end[&ago=M]             -> ends the last feed now, or M minutes ago
+// POST /api/feeds?h=<id>&op=start&ago=M             -> the last feed started M minutes ago
+// POST /api/feeds?h=<id>&op=nudge&field=at|end&by=N -> moves the last feed's start or end by N minutes
+// POST /api/feeds?h=<id>&op=side&side=L|R           -> sets the side of the last feed
+// POST /api/feeds?h=<id>&op=undo                    -> takes back the last change (15 min window)
+// POST /api/feeds?h=<id>&op=reset                   -> clears the log (undo brings it back for 15 min)
+// A feed: at = start, end = end (missing while feeding or if never set), t = when it was logged.
 import { put, get } from "@vercel/blob";
 
 const ID = process.env.HOUSEHOLD_ID;
 const PATH = `feeds/${ID}.json`;
 const KEEP = 200;
-const UNDO_MS = 15 * 60 * 1000;
+const MIN = 60 * 1000;
+const UNDO_MS = 15 * MIN;
 const DOUBLE_TAP_MS = 60 * 1000;
 const TEST = false; // true only while testing writes with GET
 
 // Private store, read with useCache: false so a read always sees the latest write.
 async function read() {
   const r = await get(PATH, { access: "private", useCache: false });
-  if (!r || r.statusCode !== 200) return { feeds: [], cleared: null, clearedAt: 0 };
-  const d = JSON.parse(await new Response(r.stream).text());
-  return { feeds: Array.isArray(d?.feeds) ? d.feeds : [], cleared: Array.isArray(d?.cleared) ? d.cleared : null, clearedAt: d?.clearedAt || 0 };
+  if (!r || r.statusCode !== 200) return parse(null);
+  return parse(JSON.parse(await new Response(r.stream).text()));
+}
+
+// prev: the log before the last change, for undo. Older files kept only a cleared log, in `cleared`.
+export function parse(d) {
+  const out = { feeds: Array.isArray(d?.feeds) ? d.feeds : [], prev: Array.isArray(d?.prev) ? d.prev : null, prevAt: d?.prevAt || 0, prevOp: d?.prevOp || null };
+  if (!out.prev && Array.isArray(d?.cleared) && d.cleared.length) Object.assign(out, { prev: d.cleared, prevAt: d.clearedAt || 0, prevOp: "reset" });
+  return out;
 }
 
 async function write(d) {
@@ -26,8 +38,69 @@ async function write(d) {
   });
 }
 
-// What the widget gets: no copy of a cleared log, only whether undo can bring it back.
-const view = (d, now) => ({ feeds: d.feeds, clearedAt: d.cleared?.length && now - d.clearedAt < UNDO_MS ? d.clearedAt : 0 });
+// What the widget gets: no copy of the previous log, only until when undo can bring it back.
+// clearedAt stays for widgets from before this change.
+export const view = (d, now) => {
+  const open = !!d.prev && now - d.prevAt < UNDO_MS;
+  return { feeds: d.feeds, clearedAt: open && d.prevOp === "reset" ? d.prevAt : 0, undoUntil: open ? d.prevAt + UNDO_MS : 0 };
+};
+
+const num = (v, lo, hi) => { const n = Math.round(Number(v)); return v != null && v !== "" && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : null; };
+
+// Applies one change to d. Returns "bad" for an unknown op, else whether d changed.
+export function apply(d, q, now) {
+  const feeds = d.feeds, last = feeds.at(-1), before = feeds;
+  // Changes to the last feed. Its start stays after the previous feed's start and not in the future;
+  // its end stays between its start and now.
+  const edit = ch => {
+    if (!last) return;
+    const prev = feeds.at(-2), f = { ...last, ...ch };
+    f.at = Math.min(now, Math.max(prev ? prev.at + MIN : 0, f.at));
+    if (f.end != null) f.end = Math.min(now, Math.max(f.at, f.end));
+    if (f.at !== last.at || f.end !== last.end || f.side !== last.side) d.feeds = [...feeds.slice(0, -1), f];
+  };
+  switch (q.op) {
+    case "feed": {
+      if (last && now - (last.t ?? last.at) < DOUBLE_TAP_MS) break;
+      d.feeds = [...feeds, { at: now, side: q.side === "R" ? "R" : "L", t: now }].slice(-KEEP);
+      break;
+    }
+    case "end": {
+      const ago = q.ago == null ? 0 : num(q.ago, 0, 180);
+      if (ago == null || !last || (last.end != null && q.ago == null)) break; // a second "done" tap changes nothing
+      edit({ end: now - ago * MIN });
+      break;
+    }
+    case "start": {
+      const ago = num(q.ago, 0, 180);
+      if (ago != null) edit({ at: now - ago * MIN });
+      break;
+    }
+    case "nudge": {
+      const by = num(q.by, -60, 60), field = q.field === "end" ? "end" : "at";
+      if (by && last && last[field] != null) edit({ [field]: last[field] + by * MIN });
+      break;
+    }
+    case "side":
+      if (q.side === "L" || q.side === "R") edit({ side: q.side });
+      break;
+    case "undo": {
+      const had = !!d.prev;
+      if (d.prev && now - d.prevAt < UNDO_MS) d.feeds = d.prev;
+      else if (!d.prev && last && last.t == null && now - last.at < UNDO_MS) d.feeds = feeds.slice(0, -1); // a feed logged before undo kept prev
+      d.prev = null; d.prevAt = 0; d.prevOp = null;
+      return had || d.feeds !== before;
+    }
+    case "reset":
+      if (feeds.length) d.feeds = [];
+      break;
+    default:
+      return "bad";
+  }
+  if (d.feeds === before) return false;
+  d.prev = before; d.prevAt = now; d.prevOp = q.op;
+  return true;
+}
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
@@ -38,28 +111,9 @@ export default async function handler(req, res) {
     const method = TEST && req.query.test === "1" ? "POST" : req.method;
     if (method === "GET") return res.status(200).json(view(d, now));
     if (method !== "POST") return res.status(405).json({ error: "method" });
-
-    const last = d.feeds.at(-1);
-    const undoReset = d.cleared?.length && now - d.clearedAt < UNDO_MS;
-    switch (req.query.op) {
-      case "feed": {
-        const side = req.query.side === "R" ? "R" : "L";
-        if (!(last && now - last.at < DOUBLE_TAP_MS)) d.feeds = [...d.feeds, { at: now, side }].slice(-KEEP);
-        d.cleared = null; d.clearedAt = 0;
-        break;
-      }
-      case "undo":
-        if (undoReset) { d.feeds = d.cleared; }
-        else if (last && now - last.at < UNDO_MS) d.feeds = d.feeds.slice(0, -1);
-        d.cleared = null; d.clearedAt = 0;
-        break;
-      case "reset":
-        if (d.feeds.length) { d.cleared = d.feeds; d.clearedAt = now; d.feeds = []; }
-        break;
-      default:
-        return res.status(400).json({ error: "op" });
-    }
-    await write(d);
+    const changed = apply(d, req.query, now);
+    if (changed === "bad") return res.status(400).json({ error: "op" });
+    if (changed) await write(d);
     return res.status(200).json(view(d, now));
   } catch (e) {
     console.error(e);

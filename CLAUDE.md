@@ -12,7 +12,7 @@ Feeding Clock is a shared breastfeeding log for two parents. There are two parts
 - Storage is one JSON file per household in a **private** Vercel Blob store (`BLOB_READ_WRITE_TOKEN`).
   - Read with `get(PATH, { access: "private", useCache: false })`. Don't switch to a public store or cached reads: overwrites then read back stale data for minutes (this happened).
   - Write with `put(..., { access: "private", allowOverwrite: true, addRandomSuffix: false })`.
-- The server stamps feeds with its own clock (`Date.now()`), never the client's, because the two phones' clocks differ.
+- The server stamps feeds with its own clock (`Date.now()`), never the client's, because the two phones' clocks differ. Corrections are relative (`ago=M`, `by=N` minutes), so they keep using the server's clock.
 - The API contract is in README.md. The widget depends on it: every POST returns the whole log `{ feeds, clearedAt }`. If you change the shape, change `widget/widget.js` in the same commit, and keep old fields until both phones are updated.
 - Writes are read-modify-write with no locking. That's fine for two people tapping minutes apart. Don't add features that write often.
 - Never let a GET change data. The iPhone sends a widget's GETs on its own, at install and on every update.
