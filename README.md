@@ -38,19 +38,11 @@ Open `https://baby-feeds-opal.vercel.app/api/history?h=<household ID>` in Safari
 
 Requirements: the Claude app on iOS 26.4 or later. You also need the household ID, which you get from whoever runs the server. Don't post it anywhere, because it's the only key to your log.
 
-Open a new chat in the Claude app and paste:
+The repository contains only a placeholder. Keep the working installation until you have a verified way to supply credentials. Never paste the household ID into chat, commit it, or share a history link containing it.
 
-> Install the Feeding Clock widget from https://github.com/ayalcoh/baby-feeds. Use `widget/widget.js` and `widget/widget.json` from the repo as they are, don't redesign it. Replace `PASTE_HOUSEHOLD_ID` with `<your household ID>`.
+[Anthropic’s iOS widget guide](https://support.claude.com/en/articles/18999074-make-your-own-home-screen-widgets-with-claude-for-ios) describes local widget data and website permissions. It does not document a secure credential field for arbitrary websites. The empty `settings` array in `widget.json` does not establish secret storage support. Website permission alone cannot authenticate a household.
 
-When the widget asks to reach `baby-feeds-opal.vercel.app`, tap **Allow**.
-
-## Update the widget after a change
-
-Tell Claude, in the same chat or a new one:
-
-> Update my Feeding Clock widget from https://github.com/ayalcoh/baby-feeds. Use the repo's `widget/` files as they are, and keep my household ID.
-
-A Claude widget can't download its code by itself, so each phone has to do this step.
+If Claude refuses an update, leave the live widget intact. Ask it to inspect the current widget authoring instructions for a supported credential entry flow using a dummy value only. Keep the server’s household check enabled.
 
 ## Making a change
 

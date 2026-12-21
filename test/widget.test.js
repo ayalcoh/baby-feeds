@@ -105,3 +105,40 @@ test("a stale choice cannot override the other parent or replay a milestone", as
   assert.equal(info().count, 8);
   assert.ok(!info().cheering);
 });
+
+test("small fix view keeps Undo and Reset separate across expiry and legacy state", async () => {
+  const log = parse({ feeds: [feed(-60)] });
+  const { ctx, w, tap } = phone(log);
+  ctx.family = "small";
+  ctx.width = ctx.height = 158;
+  await w.load(ctx);
+  await tap("fix");
+  function controls() {
+    const tree = w.render(ctx);
+    const buttons = [];
+    let links = 0;
+    function visit(node) {
+      if (Array.isArray(node)) return node.forEach(visit);
+      if (!node?.args) return;
+      if (node.name === "Button") buttons.push(node.args[0]);
+      if (node.name === "Link" && node.args[0].includes("/api/history")) links++;
+      visit(node.args);
+    }
+    visit(tree);
+    assert.equal(links, 1);
+    assert.deepEqual(buttons.map(b => b.action), ["undo", "reset", "close"]);
+    return buttons;
+  }
+  assert.equal(controls()[0].hidden, true);
+  ctx.state.undoUntil = now + MIN;
+  ctx.state.fix.tool = "undo";
+  assert.equal(controls()[0].hidden, false);
+  ctx.now += MIN;
+  const [undo, reset] = controls();
+  assert.equal(undo.hidden, true);
+  assert.equal(reset.hidden, false);
+  await tap("reset");
+  assert.equal(controls()[1].hidden, true);
+  await tap("undo");
+  assert.equal(ctx.state.feeds.length, 1);
+});

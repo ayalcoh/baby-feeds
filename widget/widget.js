@@ -120,9 +120,11 @@ const undoBtn = (i, size) => round("arrow-bend-up-left", "Undo", "undo", size, !
 // History: opens every past feed, by day, in Safari.
 const historyLink = size => Link(HISTORY, Icon("clock-counter-clockwise", { label: "Feed history", font: 17, color: INK, width: size, height: size, background: SOFT, cornerRadius: size / 2 }));
 // The fix view's own row: take back the last change, clear the log, history, close.
-// Small has room for one tool: the one that could act when the view opened, so undo never turns into reset under the finger.
-const tools = (i, size, one) => HStack({ spacing: 8, maxWidth: "infinity" },
-  one !== "reset" ? undoBtn(i, size) : null, one !== "undo" ? resetBtn(i, size) : null, historyLink(size), Spacer({ minLength: 0 }), closeBtn(size));
+// Keep Undo and Reset in separate slots even when the undo window expires.
+// Small puts History beside the title so three full-size buttons fit below.
+const tools = (i, size, compact = false) => HStack({ spacing: compact ? 4 : 8, maxWidth: "infinity" },
+  compact ? HStack({ width: size }, undoBtn(i, size)) : undoBtn(i, size),
+  resetBtn(i, size), compact ? null : historyLink(size), Spacer({ minLength: 0 }), closeBtn(size));
 
 // Between feeds: a side starts a feed, the next side filled. While feeding: "Done" ends it.
 const buttons = (i, h, wide, fixOn) => HStack({ spacing: 8, maxWidth: "infinity" },
@@ -260,7 +262,7 @@ widget = {
       await sync(ctx, "nudge", "&field=" + field + "&by=" + by);
     },
     // Opens the fix view in the widget that was tapped. It stays open until "close", a new feed, or 3 quiet minutes.
-    fix(ctx) { ctx.state.fix = { fam: ctx.family, until: ctx.now + FIX_OPEN, tool: (ctx.state.undoUntil ?? 0) > ctx.now ? "undo" : "reset" }; },
+    fix(ctx) { ctx.state.fix = { fam: ctx.family, until: ctx.now + FIX_OPEN }; },
     close(ctx) { ctx.state.fix = null; },
     async reset(ctx) { local(ctx.state, "reset", {}, ctx.now); await sync(ctx, "reset"); },
     async undo(ctx) {
@@ -291,8 +293,10 @@ widget = {
     const fix = ctx.state.fix, fixOn = fix?.fam === f && ctx.now < fix.until && i.canFix;
     if (i.last?.kind === "pending") return promptView(base, i);
     if (f === "small") { const row = primary => HStack({ spacing: 8, maxWidth: "infinity", margin: { horizontal: -4 } }, primary, i.canFix ? fixBtn(36) : null);
-      if (fixOn) return VStack(base, second("Last feed", 15), t(i.last ? i.span(i.last) : "—", 17, "bold", { monospacedDigit: true, minScale: 0.8 }),
-        changeKind(i) ?? second(i.last ? SIDE[i.last.side] + " side" : "The log is empty", 15, { minScale: 0.85 }), Spacer({ minLength: 0 }), tools(i, 36, fix?.tool === "reset" ? "reset" : "undo"));
+      if (fixOn) return VStack(base,
+        HStack({ spacing: 4, maxWidth: "infinity" }, second("Last feed", 15), Spacer({ minLength: 0 }), historyLink(28)),
+        t(i.last ? i.span(i.last) : "—", 17, "bold", { monospacedDigit: true, minScale: 0.8 }),
+        changeKind(i) ?? second(i.last ? SIDE[i.last.side] + " side" : "The log is empty", 15, { minScale: 0.85 }), Spacer({ minLength: 0 }), tools(i, 36, true));
       return i.feeding
         ? VStack(base, second("Feeding · " + SIDE[i.last.side], 15),
           Text({ date: i.anchor.at, style: "timer" }, { font: 28, weight: "bold", monospacedDigit: true, color: INK, lineLimit: 1, minScale: 0.8, accentable: true }),
