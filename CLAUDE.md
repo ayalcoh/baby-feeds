@@ -31,3 +31,4 @@ The server uses `HOUSEHOLD_ID` for storage and legacy access. `api/mcp.js` accep
 - Feed interval: `INTERVAL = 3h` (start to start), in `widget.js`.
 - Undo lasts 15 minutes and the server returns undoUntil.
 - The server ignores repeat starts within 60 seconds while a feed is in progress.
+- Day boundary for counts and celebrations: midnight in `TZ = "Asia/Jerusalem"`, in both `widget.js` and `api/feeds.js` (`midnightOf`, `sinceMidnight`). Keep them identical.

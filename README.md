@@ -3,7 +3,7 @@
 A shared breastfeeding log for two parents: one server and one iPhone Home Screen widget, which both phones run from this repo.
 
 - **`api/feeds.js`**: the server, a Vercel Function that stores the log in a private Vercel Blob store. Pushing to `main` deploys it.
-- **`widget/`**: the Claude Home Screen widget (`widget.js` + `widget.json`), in English (the message to send is in Hebrew). It shows which side is next and when the next feed is due (3 hours from the start of the last regular feed), a live timer, and rolling 24-hour totals. The main view has only the side buttons, a message icon and a pencil; time fixes, undo and reset are in the pencil's fix view.
+- **`widget/`**: the Claude Home Screen widget (`widget.js` + `widget.json`), in English (the message to send is in Hebrew). It shows which side is next and when the next feed is due (3 hours from the start of the last regular feed), a live timer, and today’s totals (Israel time). The main view has only the side buttons, a message icon and a pencil; time fixes, undo and reset are in the pencil's fix view.
 
 ## How a feed is logged
 
@@ -24,7 +24,7 @@ Tap **Done** within 10 minutes of starting a session that began within 60 minute
 
 Either parent can choose. Until then, the earlier reminder stands and the widget asks you to choose before logging another session. Use the pencil to reclassify the latest completed session. The first feed needs to establish a reminder, so it stays regular.
 
-The card counts completed sessions started in the last 24 hours, with top-ups separate. Regular feeds 8 through 12 each get a celebratory icon for up to five minutes. The same milestone is suppressed for 24 hours while its celebration remains in the log. Celebrations never change the reminder. These counts describe the log and cannot establish milk intake.
+The card counts completed sessions started since midnight in Israel, with top-ups separate. Regular feeds 8 through 12 each get a celebratory icon for up to five minutes. Milestones reset at midnight in Israel, even when the phone is in another time zone. Celebrations never change the reminder. These counts describe the log and cannot establish milk intake.
 
 ## Install Feeding Clock with a Claude connector
 

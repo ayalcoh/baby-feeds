@@ -16,7 +16,6 @@ const dayOf = (when, zone) => {
   return dayAt(p.year, p.month, p.day);
 };
 const sayDay = (day, options) => formatOf(EN, { ...options, timeZone: "UTC" }).format(new Date(day * DAY));
-const midnights = (now, n = 3) => Array.from({ length: n }, (_, i) => { const d = new Date(now); return { at: new Date(d.getFullYear(), d.getMonth(), d.getDate() + i + 1).getTime() + 1000, state: {} }; });
 const system = ({ ground, ink, gray, accent = ink, muted }) => {
   const t = (s, font, weight, o = {}) => Text(String(s), { font, weight, color: ink, lineLimit: 1, ...o }), pill = (label, color, { icon, font = 15, ...o }) => HStack({ spacing: 6, clip: "capsule", ...o }, icon ? Icon(icon, { font: 17, weight: "semibold", color }) : null, t(label, font, "semibold", { color, padding: { trailing: icon ? 4 : 0 } }));
   return { ground, ink, gray, accent, muted, t, pill, second: (s, font = 15, o = {}) => t(s, font, "regular", { color: gray, ...o }),
@@ -51,7 +50,13 @@ const durHe = ms => { const m = Math.max(0, Math.round(ms / MIN)), h = Math.floo
 // Keep these rules identical on the server and in the standalone widget.
 const regular = f => f.kind !== "topup" && f.kind !== "pending";
 const anchorOf = feeds => [...feeds].reverse().find(regular);
-const recent = (feeds, now) => feeds.filter(f => f.end != null && f.at > now - 86400000 && f.at <= now);
+// "Today" runs midnight to midnight in the family's time zone. The server runs in UTC, so the zone is fixed here, not taken from a phone.
+const TZ = "Asia/Jerusalem";
+const PARTS = new Intl.DateTimeFormat("en-US", { timeZone: TZ, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" });
+const offsetAt = ms => { const p = Object.fromEntries(PARTS.formatToParts(new Date(ms)).map(x => [x.type, +x.value]));
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(ms / 1000) * 1000; };
+const midnightOf = ms => { const local = ms + offsetAt(ms), m = local - (((local % 86400000) + 86400000) % 86400000); return m - offsetAt(m - offsetAt(ms)); };
+const sinceMidnight = (feeds, now) => { const from = midnightOf(now); return feeds.filter(f => f.end != null && f.at >= from && f.at <= now); };
 const cheers = ["Great job, team!", "Amazing work!", "Double digits!", "So much love!", "Super parents!"];
 const icons = ["confetti", "heart", "star", "heart", "trophy"];
 const info = ctx => {
@@ -62,14 +67,15 @@ const info = ctx => {
   const feeding = !!last && last.end == null && now - last.at < INTERVAL;
   const anchor = anchorOf(feeds) ?? last;
   const nextAt = anchor ? anchor.at + INTERVAL : null, due = !!anchor && now >= nextAt;
-  const sessions = recent(feeds, now), count = sessions.filter(regular).length;
+  const sessions = sinceMidnight(feeds, now), count = sessions.filter(regular).length;
   const topups = sessions.filter(f => f.kind === "topup").length;
   const event = last?.celebration;
   const cheering = event && event.count === count && now < event.at + 5 * MIN;
-  const summary = count + (count === 1 ? " feed" : " feeds") + " · " + topups + (topups === 1 ? " top-up" : " top-ups") + " · 24h";
-  const compact = topups ? summary : count + (count === 1 ? " feed" : " feeds") + " · 24h";
+  const feedsToday = count + (count === 1 ? " feed" : " feeds") + " today";
+  const summary = count + (count === 1 ? " feed" : " feeds") + " · " + topups + (topups === 1 ? " top-up" : " top-ups") + " today";
+  const compact = topups ? summary : feedsToday;
   const nextSide = last ? other(last.side) : "L";
-  const today = dayOf(now, ctx.timeZone);
+  const today = dayOf(now, TZ);
   const canUndo = (s.undoUntil ?? 0) > now;
   const frac = anchor ? Math.min(1, Math.max(0, (now - anchor.at) / INTERVAL)) : 0;
   const hero = !last ? "—" : due ? "Now" : clock(nextAt);
@@ -78,7 +84,7 @@ const info = ctx => {
     : feeding ? "🍼 מניקה עכשיו: צד " + SIDE_HE[last.side] + ", מ-" + clock(last.at) + "\n" + next
     : "🍼 עדכון הנקה\nאחרונה: " + (last.kind === "topup" ? "השלמה, " : "") + "צד " + SIDE_HE[last.side] + ", " + span(last) + (last.end != null ? " (" + durHe(last.end - last.at) + ")" : "") + "\n" + next;
   const age = s.loadedAt ? "↻ " + Math.max(0, Math.floor((now - s.loadedAt) / MIN)) + "m ago" : "Load";
-  return { age, byTap: s.byTap, retry: s.tapUntil > now, zone: ctx.timeZone, now, feeds, last, nextAt, due, nextSide, feeding, anchor, count, summary, compact, cheering, canUndo, canFix: true, frac, hero, clock, span, today, wa: "https://wa.me/?text=" + encodeURIComponent(msg) };
+  return { age, byTap: s.byTap, retry: s.tapUntil > now, zone: ctx.timeZone, now, feeds, last, nextAt, due, nextSide, feeding, anchor, count, feedsToday, summary, compact, cheering, canUndo, canFix: true, frac, hero, clock, span, today, wa: "https://wa.me/?text=" + encodeURIComponent(msg) };
 };
 
 // The moon ring: fills in gold as the time to the next feed runs out. Inside: time since the feed started.
@@ -148,7 +154,7 @@ const fixView = (i, wide) => { const f = i.last, fields = !f ? [] : f.end == nul
 
 const statusLine = (i, small) => Button({ action: "refresh", label: "Refresh feeding log" }, HStack({ spacing: 3, ...LEFT },
   i.cheering ? Icon(icons[i.count - 8], { font: 14, color: GOLD, label: cheers[i.count - 8], effect: { value: i.count } }) : null,
-  t(i.cheering && !small ? i.count + " · " + cheers[i.count - 8] : i.compact, 14, "semibold",
+  t(i.cheering && !small ? i.count + " · " + cheers[i.count - 8] : small ? i.feedsToday : i.compact, 14, "semibold",
     { color: i.cheering ? GOLD : S.gray, minScale: 0.7, padding: { trailing: small ? 0 : 28 } })));
 const head = (i, heroFont, wide) => VStack({ align: "leading", spacing: wide ? 2 : 0, ...LEFT },
   i.byTap ? refreshBtn(i) : !wide || i.cheering ? statusLine(i, wide) : second(i.feeding ? "Feeding now" : i.due ? "Feed due" : "Next feed", 15),
@@ -170,7 +176,7 @@ const rowsList = (ctx, i, avail) => {
 };
 
 const week = (ctx, i) => {
-  const days = Array.from({ length: 7 }, (_, k) => i.today - 6 + k), counts = days.map(d => i.feeds.filter(f => regular(f) && f.end != null && dayOf(f.at, ctx.timeZone) === d).length);
+  const days = Array.from({ length: 7 }, (_, k) => i.today - 6 + k), counts = days.map(d => i.feeds.filter(f => regular(f) && f.end != null && dayOf(f.at, TZ) === d).length);
   const max = Math.max(8, ...counts), bw = 14, bh = 52;
   return VStack({ align: "leading", spacing: 8, maxWidth: "infinity" }, second("Feeds per day", 15),
     HStack({ spacing: 0, maxWidth: "infinity" }, days.map((d, k) => VStack({ spacing: 4, maxWidth: "infinity" },
@@ -287,7 +293,9 @@ widget = {
     if (s.armed?.until > ctx.now) out.push({ at: s.armed.until, state: { armed: null } });
     if (s.archive?.until > ctx.now) out.push({ at: s.archive.until, state: { archive: null } });
     if (s.tapUntil > ctx.now) out.push({ at: s.tapUntil, state: { tapUntil: 0 } });
-    for (const f of recent(feeds, ctx.now)) out.push({ at: f.at + DAY, state: {} });
+    // Tomorrow noon-ish always falls on the next Israeli day, even across a 23/25-hour day.
+    const tomorrow = midnightOf(midnightOf(ctx.now) + 36 * 3600000);
+    out.push({ at: tomorrow + 1000, state: {} });
     if (s.byTap && s.loadedAt && (!last || ctx.now >= last.at + INTERVAL)) {
       for (let k = 1; k <= 12; k++) out.push({ at: ctx.now + k * 15 * MIN, state: {} });
     }
@@ -297,7 +305,7 @@ widget = {
     if (last && last.at + INTERVAL > ctx.now) out.push({ at: last.at + INTERVAL + 1000, state: {} });
     if ((s.fix?.until ?? 0) > ctx.now) out.push({ at: s.fix.until + 1000, state: {} });
     if ((s.undoUntil ?? 0) > ctx.now) out.push({ at: s.undoUntil + 1000, state: {} });
-    return [...out, ...skyChanges(ctx), ...midnights(ctx.now, 2)].sort((a, b) => a.at - b.at);
+    return [...out, ...skyChanges(ctx)].sort((a, b) => a.at - b.at);
   },
   relevantNow(ctx) { const i = info(ctx); return i.feeding || (!!i.last && ctx.now >= i.nextAt - 15 * MIN && ctx.now <= i.nextAt + 3600000); },
   render(ctx) {
