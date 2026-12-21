@@ -2,9 +2,9 @@
 
 Feeding Clock is a shared breastfeeding log for two parents. There are two parts, and they have different rules.
 
-## Never commit the household ID
+## Keep credentials out of the widget
 
-`HOUSEHOLD_ID` is the only key to the log: anyone who has it can read and write the feeds. It lives in the Vercel env var `HOUSEHOLD_ID` and in each parent's installed widget, never in this repo. In the repo, `widget/widget.js` keeps the placeholder `PASTE_HOUSEHOLD_ID`. Check `git diff` for a 24-character hex string before every commit.
+The server uses `HOUSEHOLD_ID` for storage and legacy access. `api/mcp.js` accepts separate Bearer credentials from Claude connector settings. Never include any of these values in code, logs, test fixtures or prompts. See README for rollout and revocation.
 
 ## `api/feeds.js`: the server (Vercel Function, Node, ESM)
 
@@ -22,16 +22,12 @@ Feeding Clock is a shared breastfeeding log for two parents. There are two parts
 `widget.js` runs in Claude's widget runtime, not Node or a browser:
 - JavaScriptCore (ES2022). No imports, no DOM, no Node APIs, no `eval` or `new Function`. It can't download and run code.
 - The file defines a global `widget = { layout, initialState, refreshMinutes, load, render, actions, timeline, lockScreen, control, ... }`. `render(ctx)` is synchronous and returns a SwiftUI-like tree (`VStack`, `Text`, `Button`, `List`, ...).
-- Network: `fetch()` to hosts listed in `widget.json` → `hosts` only. Every call that changes data is a POST, inside an action.
-- Each action updates `ctx.state` first, so the screen changes at once, then calls the server and adopts its answer.
-
-These files can't be tested here. Claude's widget checker runs only in the Claude app, when a parent installs or updates the widget, and it can change the code to make it pass. So:
-1. Change `widget/` here, keep it small, and push.
-2. On each phone, in the Claude app: *"Update my Feeding Clock widget from https://github.com/ayalcoh/baby-feeds, keep my household ID."*
-3. If the app's Claude had to change the code to pass its checks, copy the published `widget.js` back into the repo, so both phones run the same code.
+- Use only the Feeding Clock connector for data. Do not add fetch or credentials. Keep tools in sync with the manifest and the server. Links may open only listed hosts.
+- Writes run after taps. Preserve the log until acknowledged. Respect confirmation, expiry and manual refresh fallback.
+- Run `node --test` before pushing. Verify the result in the Claude app on a separate test widget before switching phones. Bring any checker fixes back to the repository without including secrets.
 
 ## Constants worth knowing
 
 - Feed interval: `INTERVAL = 3h` (start to start), in `widget.js`.
-- Undo window: 15 min, in both `widget.js` (`UNDO`) and `api/feeds.js` (`UNDO_MS`). Keep them equal.
-- Double-tap guard: 60 s, only while that feed is still in progress, in both `widget.js` (`local`) and `api/feeds.js`.
+- Undo lasts 15 minutes and the server returns undoUntil.
+- The server ignores repeat starts within 60 seconds while a feed is in progress.

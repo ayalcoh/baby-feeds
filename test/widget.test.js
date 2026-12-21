@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { parse, apply, view } from "../api/feeds.js";
+import { execute } from "../lib/connector.js";
 import { page } from "../api/history.js";
 
 const MIN = 60000, now = Date.UTC(2026, 5, 1, 1);
@@ -12,13 +13,13 @@ function phone(log) {
   const runtime = {};
   for (const name of "HStack VStack ZStack Circle Capsule Text Button List Header Spacer Icon Progress Link Gauge".split(" "))
     runtime[name] = (...args) => ({ name, args });
-  runtime.fetch = async (url, options) => {
-    if (options.method === "POST") apply(log, Object.fromEntries(new URL(url).searchParams), ctx.now);
-    return { ok: true, json: () => structuredClone(view(log, ctx.now)) };
-  };
+  const store = { read: async () => structuredClone(log), write: async d => Object.assign(log, d), now: () => ctx.now };
+  const call = async (tool, input) => ({ text: "", data: await execute(store, tool, input) });
+  runtime.connector = { call: (...args) => runtime.handle(...args) };
+  runtime.handle = call;
   vm.runInNewContext(readFileSync("widget/widget.js", "utf8") + "\nthis.info = info;", runtime);
   const w = runtime.widget;
-  return { w, ctx, info: () => runtime.info(ctx), tap: (action, args) => w.actions[action](ctx, args) };
+  return { w, ctx, runtime, call, info: () => runtime.info(ctx), tap: (action, args) => w.actions[action](ctx, args) };
 }
 
 test("two phones share the suggestion, reminder, correction and undo", async () => {
@@ -116,16 +117,18 @@ test("small fix view keeps Undo and Reset separate across expiry and legacy stat
   function controls() {
     const tree = w.render(ctx);
     const buttons = [];
-    let links = 0;
+    let history = 0;
     function visit(node) {
       if (Array.isArray(node)) return node.forEach(visit);
       if (!node?.args) return;
-      if (node.name === "Button") buttons.push(node.args[0]);
-      if (node.name === "Link" && node.args[0].includes("/api/history")) links++;
+      if (node.name === "Button") {
+        if (node.args[0].action === "history") history++;
+        else buttons.push(node.args[0]);
+      }
       visit(node.args);
     }
     visit(tree);
-    assert.equal(links, 1);
+    assert.equal(history, 1);
     assert.deepEqual(buttons.map(b => b.action), ["undo", "reset", "close"]);
     return buttons;
   }
@@ -141,4 +144,88 @@ test("small fix view keeps Undo and Reset separate across expiry and legacy stat
   assert.equal(controls()[1].hidden, true);
   await tap("undo");
   assert.equal(ctx.state.feeds.length, 1);
+});
+
+test("manual refresh preserves the cached log across background runs on every size", async () => {
+  const { w, ctx, runtime, call, tap } = phone(parse({ feeds: [feed(-60)] }));
+  let calls = 0;
+  runtime.handle = async (...args) => {
+    if (++calls === 1) throw new Error("allowed only in an action, after a tap");
+    const result = await call(...args);
+    return { text: "", data: { result: JSON.stringify(result.data) } };
+  };
+  await w.load(ctx);
+  assert.match(JSON.stringify(w.render(ctx)), /"Load"/);
+  await tap("refresh");
+  ctx.isTap = false;
+  ctx.now += 8 * MIN;
+  await w.load(ctx);
+  assert.equal(calls, 2);
+  assert.equal(ctx.state.feeds.length, 1);
+  for (const family of ["small", "medium", "large", "extraLarge", "extraWide"]) {
+    const tree = JSON.stringify(w.render({ ...ctx, family }));
+    assert.match(tree, /8m ago/);
+    assert.match(tree, /"action":"refresh"/);
+  }
+});
+
+test("confirmation never clears the displayed log before a second tap and expires in 20 seconds", async () => {
+  const log = parse({ feeds: [feed(-60)] });
+  const { w, ctx, runtime, call, tap } = phone(log);
+  await w.load(ctx);
+  const calls = [];
+  runtime.handle = (name, input) => {
+    calls.push([name, JSON.stringify(input)]);
+    if (calls.length < 3) throw Object.assign(new Error("confirm"), { confirm: true });
+    return call(name, input);
+  };
+  await tap("reset");
+  assert.match(JSON.stringify(w.render(ctx)), /Tap again/);
+  assert.equal(ctx.state.feeds.length, 1);
+  assert.ok(w.timeline(ctx).some(e => e.at === now + 20000 && e.state.armed === null));
+  ctx.now += 20000;
+  await tap("confirm");
+  assert.equal(calls.length, 1);
+  assert.equal(log.feeds.length, 1);
+  await tap("reset");
+  await tap("confirm");
+  assert.deepEqual(calls[1], calls[2]);
+  assert.equal(ctx.state.feeds.length, 0);
+  assert.equal(log.history.length, 1);
+});
+
+test("history crosses page boundaries in both directions after reset", async () => {
+  const log = parse({ history: Array.from({ length: 42 }, (_, k) => feed(-60 * (42-k))) });
+  const { ctx, tap, w } = phone(log);
+  await w.load(ctx);
+  await tap("history");
+  for (let i = 41; i >= 0; i--) {
+    const a = ctx.state.archive;
+    assert.equal(a.sessions[a.index].at, log.history[i].at);
+    w.render(ctx);
+    if (i) await tap("older");
+  }
+  for (let i = 1; i <= 41; i++) {
+    await tap("newer");
+    const a = ctx.state.archive;
+    assert.equal(a.sessions[a.index].at, log.history[i].at);
+  }
+  await tap("close");
+  assert.equal(ctx.state.archive, null);
+});
+
+test("a write with no data reloads once and a failed action leaves the cached feed intact", async () => {
+  const { ctx, tap, runtime, call } = phone(parse(null));
+  const calls = [];
+  runtime.handle = async (name, input) => {
+    calls.push(name);
+    const result = await call(name, input);
+    return name === "log_feed" ? { data: null, text: "" } : result;
+  };
+  await tap("feed", { side: "L" });
+  assert.deepEqual(calls, ["log_feed", "read_feeds"]);
+  runtime.handle = async () => { throw new Error("offline"); };
+  await assert.rejects(tap("end"), /offline/);
+  assert.equal(ctx.state.feeds.length, 1);
+  assert.equal(ctx.state.feeds[0].end, undefined);
 });

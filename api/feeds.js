@@ -35,7 +35,7 @@ export function parse(d) {
   return out;
 }
 
-async function write(d) {
+export async function write(d) {
   await put(PATH, JSON.stringify(d), {
     access: "private", addRandomSuffix: false, allowOverwrite: true, contentType: "application/json",
   });

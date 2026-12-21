@@ -13,11 +13,23 @@
   "type": "rounded"
  },
  "hosts": [
-  "baby-feeds-opal.vercel.app"
+  "wa.me"
  ],
  "location": false,
  "settings": [],
- "connector": null,
+ "connector": {
+  "name": "Feeding Clock",
+  "tools": [
+   "read_feeds",
+   "read_history",
+   "log_feed",
+   "end_feed",
+   "classify_feed",
+   "nudge_feed",
+   "undo_feed",
+   "reset_log"
+  ]
+ },
  "updates": [
   {
    "kind": "clock",

@@ -26,23 +26,32 @@ Either parent can choose. Until then, the earlier reminder stands and the widget
 
 The card counts completed sessions started in the last 24 hours, with top-ups separate. Regular feeds 8 through 12 each get a celebratory icon for up to five minutes. The same milestone is suppressed for 24 hours while its celebration remains in the log. Celebrations never change the reminder. These counts describe the log and cannot establish milk intake.
 
-Deploy the server first, then update both phones together. Older widgets treat all sessions as regular. On each phone ask Claude to update Feeding Clock from this repository while keeping the household ID. Run `npm ci` and `node --test` for local tests with simulated widget components.
+## Install Feeding Clock with a Claude connector
 
-## Feed history
+The widget requires Claude for iOS with custom widgets and custom connectors enabled. Each parent connects their own Claude account. The server keeps the same private Blob log, clock, classification and undo rules. No feed migration is needed.
 
-Every feed is kept. The widget's log holds the last 200; older feeds, and feeds cleared by reset, move to a separate history on the server, and nothing is deleted.
+### Configure Vercel
 
-Open `https://baby-feeds-opal.vercel.app/api/history?h=<household ID>` in Safari to see every feed by day: start and end, side, length, and the time since the feed before. Share → Add to Home Screen keeps it one tap away. In the widget, the clock button in the pencil's fix view opens the same page.
+1. Keep the existing `HOUSEHOLD_ID` and private Blob store. In a local terminal run `openssl rand -hex 32` twice. Save the two distinct values in a password manager. Never put credentials in chat, source files, or a URL.
+2. Set sensitive Vercel environment variables `FEED_KEY_A` and `FEED_KEY_B`, one value per parent. Scope them to the intended deployment environment and redeploy. One key can be omitted. With neither key, duplicate keys or invalid configuration, the MCP route returns 503. Keys must be 43–128 URL-safe letters, digits, hyphens or underscores.
+3. Test a preview only with a separate household ID, private test store and disposable keys. The endpoint must be reachable by Claude. Keep deployment protection on any preview that has production credentials.
+4. To revoke one parent's connector, remove or replace just their key and redeploy. Previously deployed URLs may retain old environment variables. Protect or remove old deployments as part of revocation. This does not disable legacy access through the household ID.
 
-## Install the widget on your iPhone
+### On each phone
 
-Requirements: the Claude app on iOS 26.4 or later. You also need the household ID, which you get from whoever runs the server. Don't post it anywhere, because it's the only key to your log.
+1. In Claude settings, add a custom remote MCP connector named **Feeding Clock** using the deployed URL `https://baby-feeds-opal.vercel.app/api/mcp` (or the isolated test deployment's URL). Choose **API key** and **Authorization: Bearer**. Enter only that parent's key in the credential field.
+2. Enable the eight tools listed in `widget/widget.json`. The two read tools are read-only. Only `reset_log` is marked destructive. If Claude blocks this connector or requires interactive approval for every call, keep the old widget installed.
+3. Ask Claude to check the widget files from the intended Git branch against the connected tools. Use a separate test widget first. Confirm that both accounts can read the same test data, updates appear after refresh, and Reset asks for a second tap. Keep both existing widgets until the test succeeds. Older widgets count top-ups as regular feeds, so update both phones together.
 
-The repository contains only a placeholder. Keep the working installation until you have a verified way to supply credentials. Never paste the household ID into chat, commit it, or share a history link containing it.
+Tap the feed count to refresh on the medium layout. When background reads are unavailable, tap **Load** or the last update age. iOS controls refresh timing. If an action needs confirmation, tap **Tap again** within 20 seconds or cancel. A write that returns no snapshot triggers a fresh read. If a request fails, refresh before repeating the action.
 
-[Anthropic’s iOS widget guide](https://support.claude.com/en/articles/18999074-make-your-own-home-screen-widgets-with-claude-for-ios) describes local widget data and website permissions. It does not document a secure credential field for arbitrary websites. The empty `settings` array in `widget.json` does not establish secret storage support. Website permission alone cannot authenticate a household.
+### History
 
-If Claude refuses an update, leave the live widget intact. Ask it to inspect the current widget authoring instructions for a supported credential entry flow using a dummy value only. Keep the server’s household check enabled.
+Use the pencil and clock button to browse sessions with the older and newer arrows. The connector requests 20 sessions at a time, including archived feeds. No browser credential is needed. Existing authenticated Safari history bookmarks continue to work. Keep these links private.
+
+### Local checks
+
+Use Node 22 or later, `npm ci`, then `node --test`. The tests use an in-memory store, disposable keys, local MCP clients and simulated widget components. Claude's on-device checker is a separate step.
 
 ## Making a change
 
@@ -50,16 +59,16 @@ If Claude refuses an update, leave the live widget intact. Ask it to inspect the
    - Server changes (`api/`) deploy to production when you push. Both phones get them right away.
    - Widget changes (`widget/`) reach a phone only after step 2.
 2. **Update each phone from the Claude app:**
-   > Update my Feeding Clock widget from https://github.com/ayalcoh/baby-feeds. Use the repo's `widget/` files as they are, and keep my household ID.
+   > Update my Feeding Clock widget from https://github.com/ayalcoh/baby-feeds. Use the repo's `widget/` files as they are, and connect to Feeding Clock. Keep all credentials outside the widget.
 3. **If the app's Claude changed the code** to pass its widget checks (it says so), copy the published `widget.js` back into the repo. Otherwise the repo and the phones drift apart.
 
 If you change the server's reply format, change `widget/widget.js` in the same commit. See `CLAUDE.md` for the rules.
 
 > **Preview deployments use the real log.** Branch previews share production's storage and household ID, so a feed logged while testing a preview is a real entry on both phones. Test server changes with GET, or set up a separate store and household ID for the Preview environment first.
 
-## API
+## Legacy HTTP API
 
-All calls need `?h=<household ID>`. A wrong ID returns 404.
+Calls to the two legacy endpoints need `?h=<household ID>`. A wrong ID returns 404.
 
 | Call | Does |
 |---|---|
