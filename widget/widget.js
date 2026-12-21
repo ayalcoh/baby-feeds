@@ -297,15 +297,23 @@ widget = {
     const tomorrow = midnightOf(midnightOf(ctx.now) + 36 * 3600000);
     out.push({ at: tomorrow + 1000, state: {} });
     if (s.byTap && s.loadedAt && (!last || ctx.now >= last.at + INTERVAL)) {
-      for (let k = 1; k <= 12; k++) out.push({ at: ctx.now + k * 15 * MIN, state: {} });
+      for (let k = 1; k <= 6; k++) out.push({ at: ctx.now + k * 30 * MIN, state: {} });
     }
     const until = feeds.at(-1)?.celebration?.at + 5 * MIN;
     if (until > ctx.now) out.push({ at: until, state: {} });
-    if (last) for (let at = ctx.now + 15 * MIN; at <= last.at + INTERVAL + 15 * MIN && out.length < 24; at += 15 * MIN) out.push({ at, state: {} });
+    // The ring moves every 30 minutes: enough to read, light on the phone's memory (the app's checker rejects more).
+    if (last) for (let at = ctx.now + 30 * MIN; at <= last.at + INTERVAL + 30 * MIN && out.length < 16; at += 30 * MIN) out.push({ at, state: {} });
     if (last && last.at + INTERVAL > ctx.now) out.push({ at: last.at + INTERVAL + 1000, state: {} });
     if ((s.fix?.until ?? 0) > ctx.now) out.push({ at: s.fix.until + 1000, state: {} });
     if ((s.undoUntil ?? 0) > ctx.now) out.push({ at: s.undoUntil + 1000, state: {} });
-    return [...out, ...skyChanges(ctx)].sort((a, b) => a.at - b.at);
+    // Combine only identical timestamps. A redraw must preserve simultaneous state changes.
+    const timeline = [];
+    for (const entry of [...out, ...skyChanges(ctx)].sort((a, b) => a.at - b.at)) {
+      const previous = timeline.at(-1);
+      if (previous?.at === entry.at) Object.assign(previous.state, entry.state);
+      else timeline.push(entry);
+    }
+    return timeline;
   },
   relevantNow(ctx) { const i = info(ctx); return i.feeding || (!!i.last && ctx.now >= i.nextAt - 15 * MIN && ctx.now <= i.nextAt + 3600000); },
   render(ctx) {
@@ -323,7 +331,7 @@ widget = {
     if (i.last?.kind === "pending") return promptView(base, i);
     if (f === "small") { const row = primary => HStack({ spacing: 8, maxWidth: "infinity", margin: { horizontal: -4 } }, primary, i.canFix ? fixBtn(36) : null);
       if (fixOn) return VStack(base,
-        HStack({ spacing: 4, maxWidth: "infinity" }, second("Last feed", 15), Spacer({ minLength: 0 }), historyBtn(28)),
+        HStack({ spacing: 4, maxWidth: "infinity" }, second("Last feed", 15), Spacer({ minLength: 0 }), historyBtn(32)),
         t(i.last ? i.span(i.last) : "—", 17, "bold", { monospacedDigit: true, minScale: 0.8 }),
         changeKind(i) ?? second(i.last ? SIDE[i.last.side] + " side" : "The log is empty", 15, { minScale: 0.85 }), Spacer({ minLength: 0 }), tools(i, 36, true));
       return i.feeding
@@ -362,7 +370,7 @@ widget = {
   },
   // The button starts a feed on the next side, or ends the one in progress.
   control: ctx => { const i = info(ctx); return i.last?.kind === "pending"
-    ? { title: "Choose in widget", value: "Top-up?", icon: "baby", action: "feed" }
+    ? { title: "Pick in widget", value: "Top-up?", icon: "baby", action: "feed" }
     : i.feeding ? { title: "End feed", value: "From " + i.clock(i.last.at), icon: "check", action: "end" }
     : { title: "Start feed", value: i.last ? SIDE[i.nextSide] + " side" : "No feeds yet", icon: "baby", action: "feed" }; },
 };

@@ -135,7 +135,12 @@ test("small fix view keeps Undo and Reset separate across expiry and legacy stat
       if (Array.isArray(node)) return node.forEach(visit);
       if (!node?.args) return;
       if (node.name === "Button") {
-        if (node.args[0].action === "history") history++;
+        if (node.args[0].action === "history") {
+          history++;
+          const icon = node.args[1].args[1];
+          assert.equal(icon.width, 32);
+          assert.equal(icon.height, 32);
+        }
         else buttons.push(node.args[0]);
       }
       visit(node.args);
@@ -285,4 +290,69 @@ test("an eighth-feed celebration stops at midnight even inside its five-minute w
   ctx.now = midnight;
   assert.equal(info().count, 0);
   assert.ok(!info().cheering);
+});
+
+test("manual refresh schedules six age updates even when the ring is due right now", () => {
+  const { w, ctx } = phone(parse(null));
+  ctx.now += 17 * MIN; // stay clear of hourly sky updates
+  for (const feeds of [[], [feed(-180, ctx.now)], [feed(-240, ctx.now)]]) {
+    ctx.state = { feeds, byTap: true, loadedAt: ctx.now - MIN };
+    const entries = w.timeline(ctx);
+    const offsets = Array.from(entries, e => (e.at - ctx.now) / MIN);
+    assert.deepEqual(offsets.filter(m => m <= 180), [30, 60, 90, 120, 150, 180]);
+    assert.ok(offsets.every((m, k) => m > (offsets[k - 1] ?? 0)));
+    assert.match(JSON.stringify(w.render({ ...ctx, now: ctx.now + 180 * MIN })), /181m ago/);
+  }
+});
+
+test("a reminder sharing a ring tick keeps all state expirations and distinct neighboring times", () => {
+  const { w, ctx, info } = phone(parse(null));
+  const tick = now + 30 * MIN;
+  // The reminder timeline entry is one second after the actual due time.
+  const due = tick - 1000;
+  ctx.state = { feeds: [feed(-180, due)], armed: { until: tick },
+    archive: { until: tick }, tapUntil: tick, undoUntil: tick - 999 };
+  const entries = w.timeline(ctx);
+  const matched = entries.filter(e => e.at === tick);
+  assert.equal(matched.length, 1);
+  assert.deepEqual({ ...matched[0].state }, { armed: null, archive: null, tapUntil: 0 });
+  assert.ok(entries.some(e => e.at === tick + 1));
+  ctx.now = due - 1;
+  assert.equal(info().due, false);
+  ctx.now = due;
+  assert.equal(info().due, true);
+});
+
+test("ring advances every half hour from the regular feed, including after a top-up", () => {
+  const { w, ctx, info } = phone(parse(null));
+  ctx.state.feeds = [feed(-60), { ...feed(-25), kind: "topup" }];
+  const timeline = w.timeline(ctx);
+  const due = now + 120 * MIN;
+  assert.ok(timeline.some(e => e.at === due + 1000));
+  assert.ok(!timeline.some(e => e.at === now + 15 * MIN));
+  for (const elapsed of [30, 60, 90, 120, 150]) {
+    ctx.now = now + elapsed * MIN;
+    assert.ok(timeline.some(e => e.at === ctx.now));
+    const expected = Math.min(1, (60 + elapsed) / 180);
+    assert.equal(info().frac, expected);
+    const ring = w.render(ctx).args[1];
+    assert.equal(ring.args[2].args[0].trim[1], expected);
+  }
+});
+
+test("pending top-up control refreshes without starting a feed", async () => {
+  const { w, ctx, runtime, tap } = phone(parse(null));
+  ctx.state.feeds = [feed(-60), { ...feed(-25), kind: "pending" }];
+  const control = w.control(ctx);
+  assert.equal(control.title, "Pick in widget");
+  assert.equal(control.value, "Top-up?");
+  const calls = [];
+  runtime.handle = async name => {
+    calls.push(name);
+    return { text: "", data: { feeds: ctx.state.feeds } };
+  };
+  await tap(control.action);
+  assert.deepEqual(calls, ["read_feeds"]);
+  assert.equal(ctx.state.feeds.length, 2);
+  assert.match(JSON.stringify(w.render(ctx)), /Top-up\?/);
 });
