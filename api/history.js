@@ -38,9 +38,9 @@ export function page(feeds, now) {
       return `<li><span class="t">${clock.format(f.at)}${f.end != null ? `–${clock.format(f.end)}` : ""}</span>` +
         `<span class="s ${f.side === "R" ? "r" : "l"}">${f.side === "R" ? "Right" : "Left"}</span>` +
         `<span class="d${live ? " live" : ""}">${len}</span>` +
-        `<span class="g">${f.gap != null ? `${span(mins(f.gap))} since the feed before` : ""}</span></li>`;
+        `<span class="g">${f.kind === "topup" ? "Top-up · " : f.kind === "pending" ? "Unclassified · " : ""}${f.gap != null ? `${span(mins(f.gap))} since the feed before` : ""}</span></li>`;
     }).join("");
-    return `<section><h2>${title}<small>${list.length} feed${list.length === 1 ? "" : "s"}${total ? ` · ${span(total)} feeding` : ""}</small></h2><ul>${rows}</ul></section>`;
+    return `<section><h2>${title}<small>${list.length} session${list.length === 1 ? "" : "s"}${total ? ` · ${span(total)} feeding` : ""}</small></h2><ul>${rows}</ul></section>`;
   }).join("");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -59,7 +59,7 @@ li:first-child{border-top:0}.t{font-variant-numeric:tabular-nums;font-weight:600
 .s{font-size:13px;font-weight:600;padding:2px 9px;border-radius:99px;align-self:center}.l{background:rgba(242,193,78,.18);color:var(--gold)}
 .r{background:rgba(255,255,255,.14)}.d{color:var(--muted);font-size:14px;align-self:center;text-align:right;min-width:62px}
 .live{color:var(--gold)}.g{grid-column:1/-1;color:var(--muted);font-size:12px}.empty{color:var(--muted);text-align:center;margin-top:40px}
-</style></head><body><h1>Feed history</h1><p class="sub">${feeds.length} feeds logged, Israel time</p>
+</style></head><body><h1>Feed history</h1><p class="sub">${feeds.length} sessions logged, Israel time</p>
 ${sections || `<p class="empty">No feeds yet.</p>`}</body></html>`;
 }
 

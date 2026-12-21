@@ -3,17 +3,30 @@
 A shared breastfeeding log for two parents: one server and one iPhone Home Screen widget, which both phones run from this repo.
 
 - **`api/feeds.js`**: the server, a Vercel Function that stores the log in a private Vercel Blob store. Pushing to `main` deploys it.
-- **`widget/`**: the Claude Home Screen widget (`widget.js` + `widget.json`), in English (the message to send is in Hebrew). It shows which side is next and when the next feed is due (3 hours from the start of the last feed), a live timer, and today's feeds. The main view has only the side buttons, a message icon and a pencil; time fixes, undo and reset are in the pencil's fix view.
+- **`widget/`**: the Claude Home Screen widget (`widget.js` + `widget.json`), in English (the message to send is in Hebrew). It shows which side is next and when the next feed is due (3 hours from the start of the last regular feed), a live timer, and rolling 24-hour totals. The main view has only the side buttons, a message icon and a pencil; time fixes, undo and reset are in the pencil's fix view.
 
 ## How a feed is logged
 
-Every feed has three fields: side, start and end.
+Each session records side, start and end.
 
 1. Tap the side (**Left** / **Right**) when the feed starts. The start time is stamped.
 2. While feeding, the widget shows **Done**. Tap it when the feed ends. The end time is stamped.
 3. Tapped late? The pencil opens the fix view: **−5** moves the time 5 minutes earlier, **+1** moves it 1 minute later. Medium fixes the start while feeding and the end afterwards; the large sizes show both, with −5, −1, +1 and +5. Undo and reset log are in the same view.
 
 A feed that was never ended stops counting as "in progress" 3 hours after its start. Undo takes back the last change for 15 minutes.
+
+## Top-ups and celebrations
+
+Tap **Done** within 10 minutes of starting a session that began within 60 minutes of the previous regular feed ending. The widget saves the end time and offers two choices, each showing the resulting reminder time.
+
+- **Top-up** keeps the earlier reminder and ring. The next side still alternates from the latest session.
+- **Regular** starts the three-hour interval from this session’s start.
+
+Either parent can choose. Until then, the earlier reminder stands and the widget asks you to choose before logging another session. Use the pencil to reclassify the latest completed session. The first feed needs to establish a reminder, so it stays regular.
+
+The card counts completed sessions started in the last 24 hours, with top-ups separate. Regular feeds 8 through 12 each get a celebratory icon for up to five minutes. The same milestone is suppressed for 24 hours while its celebration remains in the log. Celebrations never change the reminder. These counts describe the log and cannot establish milk intake.
+
+Deploy the server first, then update both phones together. Older widgets treat all sessions as regular. On each phone ask Claude to update Feeding Clock from this repository while keeping the household ID. Run `npm ci` and `node --test` for local tests with simulated widget components.
 
 ## Feed history
 
@@ -62,13 +75,15 @@ All calls need `?h=<household ID>`. A wrong ID returns 404.
 | `GET /api/history?h=…` | an HTML page with every feed, including history, by day |
 | `POST /api/feeds?h=…&op=feed&side=L\|R` | starts a feed now (server clock); a second tap within 60 s, on a feed still in progress, is ignored |
 | `POST /api/feeds?h=…&op=end[&ago=M]` | ends the last feed now, or M minutes ago; a second plain `end` changes nothing |
+| `POST /api/feeds?h=…&op=end&suggest=1` | ends a session and enables the short-session prompt |
+| `POST /api/feeds?h=…&op=classify&id=T&from=K&kind=regular\|topup` | changes the latest completed session if its logging timestamp and previous kind still match |
 | `POST /api/feeds?h=…&op=start&ago=M` | the last feed started M minutes ago |
 | `POST /api/feeds?h=…&op=nudge&field=at\|end&by=N` | moves the last feed's start or end by N minutes |
 | `POST /api/feeds?h=…&op=side&side=L\|R` | sets the side of the last feed |
 | `POST /api/feeds?h=…&op=undo` | takes back the last change, within 15 min |
 | `POST /api/feeds?h=…&op=reset` | clears the log (undo brings it back within 15 min) |
 
-A feed: `at` = start, `end` = end (missing while feeding or if never set), `t` = when it was logged. Times are always the server's clock: the widget sends "M minutes ago", never a time of its own. `clearedAt` is kept for widgets from before `undoUntil`.
+A feed: `at` = start, `end` = end (missing while feeding or if never set), `t` = when it was logged. Optional `kind` is `pending`, `regular` (default), or `topup`. Optional `celebration` records the count and server time. Times are always the server's clock: the widget sends "M minutes ago", never a time of its own. `clearedAt` is kept for widgets from before `undoUntil`.
 
 Every POST returns the full updated log.
 

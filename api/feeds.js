@@ -2,6 +2,7 @@
 // GET  /api/feeds?h=<id>                            -> { feeds: [{ at, side, end?, t? }], clearedAt, undoUntil }
 // POST /api/feeds?h=<id>&op=feed&side=L|R           -> starts a feed now (server clock); a second tap within 60 s, on a feed still in progress, is ignored
 // POST /api/feeds?h=<id>&op=end[&ago=M]             -> ends the last feed now, or M minutes ago
+// POST /api/feeds?h=<id>&op=classify&id=T&kind=regular|topup -> classify the latest completed session
 // POST /api/feeds?h=<id>&op=start&ago=M             -> the last feed started M minutes ago
 // POST /api/feeds?h=<id>&op=nudge&field=at|end&by=N -> moves the last feed's start or end by N minutes
 // POST /api/feeds?h=<id>&op=side&side=L|R           -> sets the side of the last feed
@@ -49,6 +50,22 @@ export const view = (d, now) => {
 
 const num = (v, lo, hi) => { const n = Math.round(Number(v)); return v != null && v !== "" && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : null; };
 
+// Keep these rules identical on the server and in the standalone widget.
+const regular = f => f.kind !== "topup" && f.kind !== "pending";
+const anchorOf = feeds => [...feeds].reverse().find(regular);
+const recent = (feeds, now) => feeds.filter(f => f.end != null && f.at > now - 86400000 && f.at <= now);
+function finish(feeds, f, now, suggest) {
+  const previous = anchorOf(feeds.slice(0, -1));
+  const gap = f.at - previous?.end;
+  if (suggest && previous?.end != null && gap >= 0 && gap <= 60 * MIN && f.end - f.at <= 10 * MIN)
+    f.kind = "pending";
+  if (regular(f)) {
+    const count = recent([...feeds.slice(0, -1), f], now).filter(regular).length;
+    const alreadyCelebrated = feeds.some(row => row.celebration?.count === count && row.celebration.at > now - 86400000);
+    if (count >= 8 && count <= 12 && !alreadyCelebrated) f.celebration = { count, at: now };
+  }
+}
+
 // Applies one change to d. Returns "bad" for an unknown op, else whether d changed.
 export function apply(d, q, now) {
   const feeds = d.feeds, last = feeds.at(-1), before = feeds;
@@ -59,10 +76,11 @@ export function apply(d, q, now) {
     const prev = feeds.at(-2), f = { ...last, ...ch };
     f.at = Math.min(now, Math.max(prev ? prev.at + MIN : 0, f.at));
     if (f.end != null) f.end = Math.min(now, Math.max(f.at, f.end));
-    if (f.at !== last.at || f.end !== last.end || f.side !== last.side) d.feeds = [...feeds.slice(0, -1), f];
+    if (f.at !== last.at || f.end !== last.end || f.side !== last.side || f.kind !== last.kind) d.feeds = [...feeds.slice(0, -1), f];
   };
   switch (q.op) {
     case "feed": {
+      if (last?.kind === "pending") break;
       if (last && last.end == null && now - (last.t ?? last.at) < DOUBLE_TAP_MS) break; // a double tap on the same feed
       const all = [...feeds, { at: now, side: q.side === "R" ? "R" : "L", t: now }];
       if (all.length > KEEP) d.history = [...d.history, ...all.slice(0, all.length - KEEP)];
@@ -72,7 +90,20 @@ export function apply(d, q, now) {
     case "end": {
       const ago = q.ago == null ? 0 : num(q.ago, 0, 180);
       if (ago == null || !last || (last.end != null && q.ago == null)) break; // a second "done" tap changes nothing
-      edit({ end: now - ago * MIN });
+      const f = { ...last, end: Math.max(last.at, now - ago * MIN) };
+      if (last.end == null) finish(feeds, f, now, q.suggest === "1");
+      edit(f);
+      break;
+    }
+    case "classify": {
+      // A delayed choice from the other phone must never edit a different feed.
+      if (!last || last.end == null || String(last.t ?? last.at) !== q.id ||
+          (q.from && q.from !== (last.kind ?? "regular")) ||
+          (q.kind !== "regular" && q.kind !== "topup") || q.kind === (last.kind ?? "regular")) break;
+      if (q.kind === "topup" && !anchorOf(feeds.slice(0, -1))) break;
+      const f = { ...last, kind: q.kind, celebration: null };
+      finish(feeds, f, now, false);
+      d.feeds = [...feeds.slice(0, -1), f];
       break;
     }
     case "start": {
