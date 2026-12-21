@@ -5,10 +5,11 @@ import { readFileSync } from "node:fs";
 import { parse, apply, view } from "../api/feeds.js";
 import { page } from "../api/history.js";
 
-const MIN = 60000, now = Date.UTC(2026, 5, 1, 1);
-const feed = minutes => ({ at: now + minutes * MIN, end: now + (minutes + 20) * MIN, side: "L" });
-function phone(log) {
-  const ctx = { now, family: "medium", timeZone: "UTC", width: 340, height: 160, state: {} };
+const MIN = 60000, now = Date.UTC(2026, 5, 1, 1); // 04:00 in Tel Aviv (summer time, UTC+3)
+const evening = Date.UTC(2026, 5, 1, 19);           // 22:00 in Tel Aviv, so a day's feeds fit before it
+const feed = (minutes, base = now) => ({ at: base + minutes * MIN, end: base + (minutes + 20) * MIN, side: "L" });
+function phone(log, at = now) {
+  const ctx = { now: at, family: "medium", timeZone: "UTC", width: 340, height: 160, state: {} };
   const runtime = {};
   for (const name of "HStack VStack ZStack Circle Capsule Text Button List Header Spacer Icon Progress Link Gauge".split(" "))
     runtime[name] = (...args) => ({ name, args });
@@ -39,7 +40,7 @@ test("two phones share the suggestion, reminder, correction and undo", async () 
   const id = String(now);
   await b.tap("classify", { id, kind: "topup" });
   await a.w.load(a.ctx);
-  assert.equal(a.info().summary, "1 feed · 1 top-up · 24h");
+  assert.equal(a.info().summary, "1 feed · 1 top-up today");
   assert.equal(a.info().nextAt, now + 135 * MIN);
   assert.match(page(log.feeds, a.ctx.now), /Top-up/);
   assert.ok(a.w.timeline(a.ctx).some(e => e.at === a.info().nextAt + 1000));
@@ -62,10 +63,11 @@ test("suggestion boundaries and legacy clients", () => {
   }
 });
 
-test("rolling window across midnight, milestones and expiry in all layouts", async () => {
+test("today runs midnight to midnight in Israel, with milestones in all layouts", async () => {
   for (let n = 7; n <= 13; n++) {
-    const log = parse({ feeds: [feed(-1440), ...Array.from({length:n-1}, (_, k) => feed((k-n+1)*100)), {at:now,side:"R"}] });
-    const { w, ctx, info, tap } = phone(log);
+    // 23:00 yesterday counts for yesterday only; the rest run from 02:00 to 22:00 today.
+    const log = parse({ feeds: [feed(-23 * 60, evening), ...Array.from({length:n-1}, (_, k) => feed((k-n+1)*100, evening)), {at:evening,side:"R"}] });
+    const { w, ctx, info, tap } = phone(log, evening);
     await w.load(ctx);
     assert.equal(info().count, n-1);
     await tap("end");
@@ -81,29 +83,40 @@ test("rolling window across midnight, milestones and expiry in all layouts", asy
     for (const render of Object.values(w.lockScreen)) render(ctx);
     ctx.now += 5 * MIN;
     assert.ok(!info().cheering);
-    ctx.now = log.feeds[1].at + 1440 * MIN;
-    assert.equal(info().count, n-1);
+    ctx.now = Date.UTC(2026, 5, 1, 20, 59);  // 23:59 in Tel Aviv: still today
+    assert.equal(info().count, n);
+    ctx.now = Date.UTC(2026, 5, 1, 21, 1);   // 00:01 in Tel Aviv: a new day
+    assert.equal(info().count, 0);
+    assert.ok(w.timeline(ctx).some(e => e.at === Date.UTC(2026, 5, 2, 21) + 1000)); // the next Israeli midnight
   }
 });
 
-test("a stale choice cannot override the other parent or replay a milestone", async () => {
-  const log = parse({ feeds: [...Array.from({length:7}, (_, k) => feed(-645+k*100)),
-    {at:now, side:"L", end:now+MIN, kind:"pending"}] });
-  const {ctx, w, tap, info} = phone(log);
+test("midnight follows Israel's clock in winter too", () => {
+  const winter = Date.UTC(2026, 11, 21, 22, 30); // 00:30 on 22 Dec in Tel Aviv (UTC+2)
+  // 23:50 on 21 Dec is yesterday; 00:10 on 22 Dec is today.
+  const log = parse({ feeds: [{ at: winter - 40 * MIN, end: winter - 30 * MIN, side: "L" }, { at: winter - 20 * MIN, end: winter - 10 * MIN, side: "R" }] });
+  const { w, ctx, info } = phone(log, winter);
+  return w.load(ctx).then(() => assert.equal(info().count, 1));
+});
+
+test("a stale choice cannot override the other parent; a milestone comes back the next day", async () => {
+  const log = parse({ feeds: [...Array.from({length:7}, (_, k) => feed(-645+k*100, evening)),
+    {at:evening, side:"L", end:evening+MIN, kind:"pending"}] });
+  const {ctx, w, tap, info} = phone(log, evening);
   ctx.now += MIN;
   await w.load(ctx);
-  const args = {id:String(now), from:"pending"};
+  const args = {id:String(evening), from:"pending"};
   await tap("classify", {...args, kind:"regular"});
   assert.ok(info().cheering);
   await tap("classify", {...args, kind:"topup"});
   assert.equal(info().last.kind, "regular");
-  const later = log.feeds[0].at + 1440 * MIN;
-  apply(log, {op:"feed"}, later);
-  apply(log, {op:"end"}, later + MIN);
-  ctx.now = later + MIN;
+  // The next day starts from 0, and its own 8th feed is celebrated again.
+  const tomorrow = Date.UTC(2026, 5, 2, 0);  // 03:00 in Tel Aviv
+  for (let k = 0; k < 8; k++) { apply(log, {op:"feed"}, tomorrow + k * 120 * MIN); apply(log, {op:"end"}, tomorrow + (k * 120 + 20) * MIN); }
+  ctx.now = tomorrow + (7 * 120 + 20) * MIN;
   await w.load(ctx);
   assert.equal(info().count, 8);
-  assert.ok(!info().cheering);
+  assert.ok(info().cheering);
 });
 
 test("small fix view keeps Undo and Reset separate across expiry and legacy state", async () => {

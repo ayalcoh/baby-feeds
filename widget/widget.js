@@ -56,15 +56,21 @@ const durHe = ms => { const m = Math.max(0, Math.round(ms / MIN)), h = Math.floo
 // Keep these rules identical on the server and in the standalone widget.
 const regular = f => f.kind !== "topup" && f.kind !== "pending";
 const anchorOf = feeds => [...feeds].reverse().find(regular);
-const recent = (feeds, now) => feeds.filter(f => f.end != null && f.at > now - 86400000 && f.at <= now);
+// "Today" runs midnight to midnight in the family's time zone. The server runs in UTC, so the zone is fixed here, not taken from a phone.
+const TZ = "Asia/Jerusalem";
+const PARTS = new Intl.DateTimeFormat("en-US", { timeZone: TZ, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" });
+const offsetAt = ms => { const p = Object.fromEntries(PARTS.formatToParts(new Date(ms)).map(x => [x.type, +x.value]));
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(ms / 1000) * 1000; };
+const midnightOf = ms => { const local = ms + offsetAt(ms), m = local - (((local % 86400000) + 86400000) % 86400000); return m - offsetAt(m - offsetAt(ms)); };
+const sinceMidnight = (feeds, now) => { const from = midnightOf(now); return feeds.filter(f => f.end != null && f.at >= from && f.at <= now); };
 function finish(feeds, f, now, suggest) {
   const previous = anchorOf(feeds.slice(0, -1));
   const gap = f.at - previous?.end;
   if (suggest && previous?.end != null && gap >= 0 && gap <= 60 * MIN && f.end - f.at <= 10 * MIN)
     f.kind = "pending";
   if (regular(f)) {
-    const count = recent([...feeds.slice(0, -1), f], now).filter(regular).length;
-    const alreadyCelebrated = feeds.some(row => row.celebration?.count === count && row.celebration.at > now - 86400000);
+    const count = sinceMidnight([...feeds.slice(0, -1), f], now).filter(regular).length;
+    const alreadyCelebrated = feeds.some(row => row.celebration?.count === count && row.celebration.at >= midnightOf(now));
     if (count >= 8 && count <= 12 && !alreadyCelebrated) f.celebration = { count, at: now };
   }
 }
@@ -79,12 +85,13 @@ const info = ctx => {
   const feeding = !!last && last.end == null && now - last.at < INTERVAL;
   const anchor = anchorOf(feeds) ?? last;
   const nextAt = anchor ? anchor.at + INTERVAL : null, due = !!anchor && now >= nextAt;
-  const sessions = recent(feeds, now), count = sessions.filter(regular).length;
+  const sessions = sinceMidnight(feeds, now), count = sessions.filter(regular).length;
   const topups = sessions.filter(f => f.kind === "topup").length;
   const event = last?.celebration;
   const cheering = event && event.count === count && now < event.at + 5 * MIN;
-  const summary = count + (count === 1 ? " feed" : " feeds") + " · " + topups + (topups === 1 ? " top-up" : " top-ups") + " · 24h";
-  const compact = topups ? summary : count + (count === 1 ? " feed" : " feeds") + " · 24h";
+  const feedsToday = count + (count === 1 ? " feed" : " feeds") + " today";
+  const summary = count + (count === 1 ? " feed" : " feeds") + " · " + topups + (topups === 1 ? " top-up" : " top-ups") + " today";
+  const compact = topups ? summary : feedsToday;
   const nextSide = last ? other(last.side) : "L";
   const today = dayOf(now, ctx.timeZone);
   const canUndo = (s.undoUntil ?? 0) > now;
@@ -94,7 +101,7 @@ const info = ctx => {
   const msg = !last ? "🍼 עוד לא נרשמו הנקות"
     : feeding ? "🍼 מניקה עכשיו: צד " + SIDE_HE[last.side] + ", מ-" + clock(last.at) + "\n" + next
     : "🍼 עדכון הנקה\nאחרונה: " + (last.kind === "topup" ? "השלמה, " : "") + "צד " + SIDE_HE[last.side] + ", " + span(last) + (last.end != null ? " (" + durHe(last.end - last.at) + ")" : "") + "\n" + next;
-  return { now, feeds, last, nextAt, due, nextSide, feeding, anchor, count, summary, compact, cheering, canUndo, canFix: !!last || canUndo, frac, hero, clock, span, today, wa: "https://wa.me/?text=" + encodeURIComponent(msg) };
+  return { now, feeds, last, nextAt, due, nextSide, feeding, anchor, count, feedsToday, summary, compact, cheering, canUndo, canFix: !!last || canUndo, frac, hero, clock, span, today, wa: "https://wa.me/?text=" + encodeURIComponent(msg) };
 };
 
 // The moon ring: fills in gold as the time to the next feed runs out. Inside: time since the feed started.
@@ -165,7 +172,7 @@ const fixView = (i, wide) => { const f = i.last, fields = !f ? [] : f.end == nul
 
 const statusLine = (i, small) => HStack({ spacing: 3, ...LEFT },
   i.cheering ? Icon(icons[i.count - 8], { font: 14, color: GOLD, label: cheers[i.count - 8], effect: { value: i.count } }) : null,
-  t(i.cheering && !small ? i.count + " · " + cheers[i.count - 8] : i.compact, 14, "semibold",
+  t(i.cheering && !small ? i.count + " · " + cheers[i.count - 8] : small ? i.feedsToday : i.compact, 14, "semibold",
     { color: i.cheering ? GOLD : S.gray, minScale: 0.7, padding: { trailing: small ? 0 : 28 } }));
 const head = (i, heroFont, wide) => VStack({ align: "leading", spacing: wide ? 2 : 0, ...LEFT },
   !wide || i.cheering ? statusLine(i, wide) : second(i.feeding ? "Feeding now" : i.due ? "Feed due" : "Next feed", 15),
@@ -276,10 +283,12 @@ widget = {
   leftOut: { small: ["nudge"] },
   timeline(ctx) {
     const s = ctx.state, feeds = s.feeds ?? [], last = anchorOf(feeds) ?? feeds.at(-1), out = [];
-    for (const f of recent(feeds, ctx.now)) out.push({ at: f.at + DAY, state: {} });
+    // The day's count starts again at midnight in Israel.
+    out.push({ at: midnightOf(ctx.now + DAY) + 1000, state: {} });
     const until = feeds.at(-1)?.celebration?.at + 5 * MIN;
     if (until > ctx.now) out.push({ at: until, state: {} });
-    if (last) for (let at = ctx.now + 15 * MIN; at <= last.at + INTERVAL + 15 * MIN && out.length < 24; at += 15 * MIN) out.push({ at, state: {} });
+    // The ring moves every 30 minutes: enough to read, light on the phone's memory (the app's checker rejects more).
+    if (last) for (let at = ctx.now + 30 * MIN; at <= last.at + INTERVAL + 30 * MIN && out.length < 16; at += 30 * MIN) out.push({ at, state: {} });
     if (last && last.at + INTERVAL > ctx.now) out.push({ at: last.at + INTERVAL + 1000, state: {} });
     if ((s.fix?.until ?? 0) > ctx.now) out.push({ at: s.fix.until + 1000, state: {} });
     if ((s.undoUntil ?? 0) > ctx.now) out.push({ at: s.undoUntil + 1000, state: {} });
@@ -294,7 +303,7 @@ widget = {
     if (i.last?.kind === "pending") return promptView(base, i);
     if (f === "small") { const row = primary => HStack({ spacing: 8, maxWidth: "infinity", margin: { horizontal: -4 } }, primary, i.canFix ? fixBtn(36) : null);
       if (fixOn) return VStack(base,
-        HStack({ spacing: 4, maxWidth: "infinity" }, second("Last feed", 15), Spacer({ minLength: 0 }), historyLink(28)),
+        HStack({ spacing: 4, maxWidth: "infinity" }, second("Last feed", 15), Spacer({ minLength: 0 }), historyLink(32)),
         t(i.last ? i.span(i.last) : "—", 17, "bold", { monospacedDigit: true, minScale: 0.8 }),
         changeKind(i) ?? second(i.last ? SIDE[i.last.side] + " side" : "The log is empty", 15, { minScale: 0.85 }), Spacer({ minLength: 0 }), tools(i, 36, true));
       return i.feeding
@@ -333,7 +342,7 @@ widget = {
   },
   // The button starts a feed on the next side, or ends the one in progress.
   control: ctx => { const i = info(ctx); return i.last?.kind === "pending"
-    ? { title: "Choose in widget", value: "Top-up?", icon: "baby", action: "feed" }
+    ? { title: "Pick in widget", value: "Top-up?", icon: "baby", action: "feed" }
     : i.feeding ? { title: "End feed", value: "From " + i.clock(i.last.at), icon: "check", action: "end" }
     : { title: "Start feed", value: i.last ? SIDE[i.nextSide] + " side" : "No feeds yet", icon: "baby", action: "feed" }; },
 };

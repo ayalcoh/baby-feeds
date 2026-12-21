@@ -53,15 +53,21 @@ const num = (v, lo, hi) => { const n = Math.round(Number(v)); return v != null &
 // Keep these rules identical on the server and in the standalone widget.
 const regular = f => f.kind !== "topup" && f.kind !== "pending";
 const anchorOf = feeds => [...feeds].reverse().find(regular);
-const recent = (feeds, now) => feeds.filter(f => f.end != null && f.at > now - 86400000 && f.at <= now);
+// "Today" runs midnight to midnight in the family's time zone. The server runs in UTC, so the zone is fixed here, not taken from a phone.
+const TZ = "Asia/Jerusalem";
+const PARTS = new Intl.DateTimeFormat("en-US", { timeZone: TZ, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" });
+const offsetAt = ms => { const p = Object.fromEntries(PARTS.formatToParts(new Date(ms)).map(x => [x.type, +x.value]));
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(ms / 1000) * 1000; };
+const midnightOf = ms => { const local = ms + offsetAt(ms), m = local - (((local % 86400000) + 86400000) % 86400000); return m - offsetAt(m - offsetAt(ms)); };
+const sinceMidnight = (feeds, now) => { const from = midnightOf(now); return feeds.filter(f => f.end != null && f.at >= from && f.at <= now); };
 function finish(feeds, f, now, suggest) {
   const previous = anchorOf(feeds.slice(0, -1));
   const gap = f.at - previous?.end;
   if (suggest && previous?.end != null && gap >= 0 && gap <= 60 * MIN && f.end - f.at <= 10 * MIN)
     f.kind = "pending";
   if (regular(f)) {
-    const count = recent([...feeds.slice(0, -1), f], now).filter(regular).length;
-    const alreadyCelebrated = feeds.some(row => row.celebration?.count === count && row.celebration.at > now - 86400000);
+    const count = sinceMidnight([...feeds.slice(0, -1), f], now).filter(regular).length;
+    const alreadyCelebrated = feeds.some(row => row.celebration?.count === count && row.celebration.at >= midnightOf(now));
     if (count >= 8 && count <= 12 && !alreadyCelebrated) f.celebration = { count, at: now };
   }
 }
