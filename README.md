@@ -64,7 +64,7 @@ Use Node 22 or later, `npm ci`, then `node --test`. The tests use an in-memory s
 
 If you change the server's reply format, change `widget/widget.js` in the same commit. See `CLAUDE.md` for the rules.
 
-> **Preview deployments use the real log.** Branch previews share production's storage and household ID, so a feed logged while testing a preview is a real entry on both phones. Test server changes with GET, or set up a separate store and household ID for the Preview environment first.
+**Preview setup** — Scope `PREVIEW_BLOB_READ_WRITE_TOKEN` (the private test store token) and `PREVIEW_HOUSEHOLD_ID` (a random test ID) to Preview → `feature/mcp-connector`. Use disposable connector keys. Redeploy the branch after saving. Missing settings disable storage, including local runs. Only `VERCEL_ENV=production` uses `HOUSEHOLD_ID` and automatic Blob authentication. Older deployments retain their original settings.
 
 ## Legacy HTTP API
 

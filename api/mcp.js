@@ -1,3 +1,4 @@
+import { storageConfig } from "../lib/storage.js";
 import { timingSafeEqual } from "node:crypto";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { createServer } from "../lib/connector.js";
@@ -8,9 +9,10 @@ const validKey = key => typeof key === "string" && /^[A-Za-z0-9_-]{43,128}$/.tes
 export function makeHandler(store, env) {
   return async (req, res) => {
     res.setHeader("Cache-Control", "private, no-store");
+    const config = storageConfig(env);
     const keys = [env.FEED_KEY_A, env.FEED_KEY_B].filter(Boolean);
-    if (!env.HOUSEHOLD_ID || !keys.length || !keys.every(validKey) ||
-        new Set(keys).size !== keys.length || keys.includes(env.HOUSEHOLD_ID)) {
+    if (!config || !keys.length || !keys.every(validKey) ||
+        new Set(keys).size !== keys.length || keys.includes(config.id) || keys.includes(env.HOUSEHOLD_ID)) {
       return res.writeHead(503).end();
     }
     // Claude calls from its server. No browser origins are supported.

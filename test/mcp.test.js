@@ -10,7 +10,7 @@ import { parse } from "../api/feeds.js";
 
 const key = () => randomBytes(32).toString("base64url");
 async function fixture(t) {
-  const env = { HOUSEHOLD_ID: key(), FEED_KEY_A: key(), FEED_KEY_B: key() };
+  const env = { VERCEL_ENV: "production", HOUSEHOLD_ID: key(), FEED_KEY_A: key(), FEED_KEY_B: key() };
   const state = { log: parse(null), reads: 0, writes: 0 };
   const handler = makeHandler({
     read() { state.reads++; return structuredClone(state.log); },

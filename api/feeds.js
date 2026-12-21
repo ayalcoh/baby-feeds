@@ -10,10 +10,10 @@
 // POST /api/feeds?h=<id>&op=reset                   -> clears the log (undo brings it back for 15 min); the feeds stay in history
 // Feeds past the last KEEP and feeds cleared by reset move to `history`, shown by /api/history. Nothing is deleted.
 // A feed: at = start, end = end (missing while feeding or if never set), t = when it was logged.
-import { put, get } from "@vercel/blob";
+import { createStorage } from "../lib/storage.js";
 
-const ID = process.env.HOUSEHOLD_ID;
-const PATH = `feeds/${ID}.json`;
+const storage = createStorage(process.env);
+export const householdId = storage.id;
 const KEEP = 200;
 const MIN = 60 * 1000;
 const UNDO_MS = 15 * MIN;
@@ -22,7 +22,7 @@ const TEST = false; // true only while testing writes with GET
 
 // Private store, read with useCache: false so a read always sees the latest write.
 export async function read() {
-  const r = await get(PATH, { access: "private", useCache: false });
+  const r = await storage.read();
   if (!r || r.statusCode !== 200) return parse(null);
   return parse(JSON.parse(await new Response(r.stream).text()));
 }
@@ -36,9 +36,7 @@ export function parse(d) {
 }
 
 export async function write(d) {
-  await put(PATH, JSON.stringify(d), {
-    access: "private", addRandomSuffix: false, allowOverwrite: true, contentType: "application/json",
-  });
+  await storage.write(d);
 }
 
 // What the widget gets: no copy of the previous log, only until when undo can bring it back.
@@ -143,7 +141,7 @@ export function apply(d, q, now) {
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
-  if (!ID || req.query.h !== ID) return res.status(404).json({ error: "not found" });
+  if (!householdId || req.query.h !== householdId) return res.status(404).json({ error: "not found" });
   try {
     const d = await read();
     const now = Date.now();

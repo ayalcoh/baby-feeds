@@ -1,8 +1,7 @@
 // Feed history page: GET /api/history?h=<id> -> an HTML page with every feed, by day, newest first.
 // Read only. It shows `feeds` and `history` (feeds that left the widget's log), in Israel time.
-import { read } from "./feeds.js";
+import { read, householdId } from "./feeds.js";
 
-const ID = process.env.HOUSEHOLD_ID;
 const ZONE = "Asia/Jerusalem";
 const MIN = 60 * 1000;
 const OPEN_MS = 3 * 60 * MIN; // a feed never ended stops counting as in progress after 3 h, like the widget
@@ -65,7 +64,7 @@ ${sections || `<p class="empty">No feeds yet.</p>`}</body></html>`;
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
-  if (!ID || req.query.h !== ID) return res.status(404).json({ error: "not found" });
+  if (!householdId || req.query.h !== householdId) return res.status(404).json({ error: "not found" });
   if (req.method !== "GET") return res.status(405).json({ error: "method" });
   try {
     const d = await read();
