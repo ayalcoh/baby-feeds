@@ -18,7 +18,7 @@ function phone(log, at = now) {
   const call = async (tool, input) => ({ text: "", data: await execute(store, tool, input) });
   runtime.connector = { call: (...args) => runtime.handle(...args) };
   runtime.handle = call;
-  vm.runInNewContext(readFileSync("widget-connector/widget.js", "utf8") + "\nthis.info = info;", runtime);
+  vm.runInNewContext(readFileSync("widget/widget.js", "utf8") + "\nthis.info = info;", runtime);
   const w = runtime.widget;
   return { w, ctx, runtime, call, info: () => runtime.info(ctx), tap: (action, args) => w.actions[action](ctx, args) };
 }
@@ -335,7 +335,9 @@ test("ring advances every half hour from the regular feed, including after a top
     assert.ok(timeline.some(e => e.at === ctx.now));
     const expected = Math.min(1, (60 + elapsed) / 180);
     assert.equal(info().frac, expected);
-    const ring = w.render(ctx).args[1];
+    const button = w.render(ctx).args[1], ring = button.args[1];
+    assert.equal(button.name, "Button");
+    assert.equal(button.args[0].action, "refresh");
     assert.equal(ring.args[2].args[0].trim[1], expected);
   }
 });
