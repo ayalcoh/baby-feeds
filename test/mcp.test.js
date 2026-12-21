@@ -58,7 +58,7 @@ test("two authenticated MCP clients share the log, annotations, history and inde
   const { state, env, connect } = await fixture(t);
   const a = await connect(env.FEED_KEY_A), b = await connect(env.FEED_KEY_B);
   const { tools } = await a();
-  const manifest = JSON.parse(readFileSync("widget/widget.json", "utf8"));
+  const manifest = JSON.parse(readFileSync("widget-connector/widget.json", "utf8"));
   assert.deepEqual(tools.map(t => t.name).sort(), manifest.connector.tools.slice().sort());
   assert.deepEqual(tools.filter(t => t.annotations.readOnlyHint).map(t => t.name), ["read_feeds", "read_history"]);
   assert.deepEqual(tools.filter(t => t.annotations.destructiveHint).map(t => t.name), ["reset_log"]);
@@ -81,7 +81,7 @@ test("two authenticated MCP clients share the log, annotations, history and inde
 
 test("widget actions reach MCP through the SDK without direct web requests or embedded keys", async t => {
   const { env, state, connect } = await fixture(t);
-  const js = readFileSync("widget/widget.js", "utf8");
+  const js = readFileSync("widget-connector/widget.js", "utf8");
   assert.doesNotMatch(js, /HOUSEHOLD|FEED_KEY|\?h=|\bfetch\s*\(/);
   const vm = await import("node:vm");
   async function install(token) {

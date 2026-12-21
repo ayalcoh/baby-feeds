@@ -1,8 +1,8 @@
 {
- "skill": "48b56b1a.fc7bec19",
+ "skill": "e448275f.0fd0ab79",
  "harness": "1.1",
  "name": "Feeding Clock",
- "prompt": "Home Screen widget that tells me when my newborn baby needs to breastfeed, and lets me message my wife, with a way to reset the feed log; my wife and I share one feed log. Each feed has a side, a start time and an end time that I can set exactly; the next feed is 3 hours from the start; the Home Screen shows which side and when the next feed is; in English, with the message to my wife in Hebrew; I mostly use the medium size; with motion and a look that is not generic; with few, quiet buttons, and the time fixes in a small view of their own",
+ "prompt": "Home Screen widget that tells me when my newborn baby needs to breastfeed, and lets me message my wife, with a way to reset the feed log; my wife and I share one feed log. Each feed has a side, a start time and an end time that I can set exactly; the next feed is 3 hours from the start; the Home Screen shows which side and when the next feed is; in English, with the message to my wife in Hebrew; I mostly use the medium size; with motion and a look that is not generic; with few, quiet buttons, and the time fixes in a small view of their own; when one of us updates something it should reach the other phone fast",
  "look": {
   "level": 3,
   "style": "Night crib moon",
@@ -13,23 +13,11 @@
   "type": "rounded"
  },
  "hosts": [
-  "wa.me"
+  "baby-feeds-opal.vercel.app"
  ],
  "location": false,
  "settings": [],
- "connector": {
-  "name": "Feeding Clock",
-  "tools": [
-   "read_feeds",
-   "read_history",
-   "log_feed",
-   "end_feed",
-   "classify_feed",
-   "nudge_feed",
-   "undo_feed",
-   "reset_log"
-  ]
- },
+ "connector": null,
  "updates": [
   {
    "kind": "clock",
@@ -39,12 +27,14 @@
   {
    "kind": "clock",
    "origin": "inferred",
-   "every": 15
+   "every": 180
   },
   {
    "kind": "poll",
-   "origin": "inferred",
-   "minutes": 15
+   "origin": "asked",
+   "words": "I want it to update asap",
+   "minutes": 5,
+   "event": true
   }
  ]
 }

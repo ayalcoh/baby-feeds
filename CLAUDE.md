@@ -19,11 +19,16 @@ The server uses `HOUSEHOLD_ID` for storage and legacy access. `api/mcp.js` accep
 
 ## `widget/`: the iPhone widget (Claude Home Screen widget)
 
+`widget/` is the widget both phones run. It reads and writes the legacy HTTP API with `fetch` and `?h=<household ID>`, so it can reload in the background. The connector version lives in `widget-connector/`: a custom connector can only read after a tap, so that widget never syncs in the background. Don't move the phones to it unless that changes.
+
+- `HOUSEHOLD` in `widget/widget.js` stays the placeholder `YOUR_HOUSEHOLD_ID` in the repo. Each phone's Claude puts the real ID in when it builds the widget. Never commit it.
+- Widgets get no push. Each phone sees the other's change at its next reload (iOS picks the time, `refreshMinutes: 5` asks for the shortest), or at once when the ring is tapped (`refresh` action). The pencil (`fix`) also loads before it opens.
+
 `widget.js` runs in Claude's widget runtime, not Node or a browser:
 - JavaScriptCore (ES2022). No imports, no DOM, no Node APIs, no `eval` or `new Function`. It can't download and run code.
 - The file defines a global `widget = { layout, initialState, refreshMinutes, load, render, actions, timeline, lockScreen, control, ... }`. `render(ctx)` is synchronous and returns a SwiftUI-like tree (`VStack`, `Text`, `Button`, `List`, ...).
-- Use only the Feeding Clock connector for data. Do not add fetch or credentials. Keep tools in sync with the manifest and the server. Links may open only listed hosts.
-- Writes run after taps. Preserve the log until acknowledged. Respect confirmation, expiry and manual refresh fallback.
+- `widget/` talks only to `baby-feeds-opal.vercel.app` (listed in `hosts`). `widget-connector/` uses only the Feeding Clock connector, with no fetch or credentials; keep its tools in sync with its manifest and the server. Links may open only listed hosts.
+- Writes run after taps. Each action updates the screen at once, then the server's reply replaces it.
 - Run `node --test` before pushing. Verify the result in the Claude app on a separate test widget before switching phones. Bring any checker fixes back to the repository without including secrets.
 
 ## Constants worth knowing

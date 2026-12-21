@@ -18,7 +18,7 @@ function phone(log, at = now) {
   const call = async (tool, input) => ({ text: "", data: await execute(store, tool, input) });
   runtime.connector = { call: (...args) => runtime.handle(...args) };
   runtime.handle = call;
-  vm.runInNewContext(readFileSync("widget/widget.js", "utf8") + "\nthis.info = info;", runtime);
+  vm.runInNewContext(readFileSync("widget-connector/widget.js", "utf8") + "\nthis.info = info;", runtime);
   const w = runtime.widget;
   return { w, ctx, runtime, call, info: () => runtime.info(ctx), tap: (action, args) => w.actions[action](ctx, args) };
 }
