@@ -19,7 +19,7 @@ The server uses `HOUSEHOLD_ID` for storage and legacy access. `api/mcp.js` accep
 
 ## `widget/`: the iPhone widget (Claude Home Screen widget)
 
-`widget/` is the widget both phones run. It uses only the Feeding Clock connector, so no key is ever in its code: each parent's key lives in their own Claude connector settings. Claude will not write the household ID (or any key) into a widget, so don't go back to `fetch` with `?h=`.
+`widget/` is the widget both phones run. It uses only the connector named `Baby-feeds-opal MCP` (the name in `widget.json` must match the name in each phone's Claude settings exactly), so no key is ever in its code: each parent's key lives in their own Claude connector settings. Claude will not write the household ID (or any key) into a widget, so don't go back to `fetch` with `?h=`.
 
 - Background sync works because `read_feeds` and `read_history` are marked `readOnlyHint` in `lib/connector.js`. Keep that mark: without it the iPhone runs reads only after a tap, and the widget falls back to its "Load" button.
 - Widgets get no push. Each phone sees the other's change at its next reload (iOS picks the time; `refreshMinutes: 5` asks for the shortest), or at once when the ring is tapped (`refresh`). The pencil (`fix`) also loads before it opens.
@@ -27,7 +27,7 @@ The server uses `HOUSEHOLD_ID` for storage and legacy access. `api/mcp.js` accep
 `widget.js` runs in Claude's widget runtime, not Node or a browser:
 - JavaScriptCore (ES2022). No imports, no DOM, no Node APIs, no `eval` or `new Function`. It can't download and run code.
 - The file defines a global `widget = { layout, initialState, refreshMinutes, load, render, actions, timeline, lockScreen, control, ... }`. `render(ctx)` is synchronous and returns a SwiftUI-like tree (`VStack`, `Text`, `Button`, `List`, ...).
-- Use only the Feeding Clock connector for data. Do not add fetch or credentials. Keep tools in sync with the manifest and the server. Links may open only listed hosts.
+- Use only the Baby-feeds-opal MCP connector for data. Do not add fetch or credentials. Keep tools in sync with the manifest and the server. Links may open only listed hosts.
 - Writes run after taps. Preserve the log until acknowledged. Respect confirmation, expiry and manual refresh fallback.
 - Run `node --test` before pushing. Verify the result in the Claude app on a separate test widget before switching phones. Bring any checker fixes back to the repository without including secrets.
 

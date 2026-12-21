@@ -39,7 +39,7 @@ The widget requires Claude for iOS with custom widgets and custom connectors ena
 
 ### On each phone
 
-1. In Claude settings, add a custom remote MCP connector named **Feeding Clock** using the deployed URL `https://baby-feeds-opal.vercel.app/api/mcp` (or the isolated test deployment's URL). Choose **API key** and **Authorization: Bearer**. Enter only that parent's key in the credential field.
+1. In Claude settings, add a custom remote MCP connector named **Baby-feeds-opal MCP** (the widget finds it by this exact name) using the deployed URL `https://baby-feeds-opal.vercel.app/api/mcp` (or the isolated test deployment's URL). Choose **API key** and **Authorization: Bearer**. Enter only that parent's key in the credential field.
 2. Enable the eight tools listed in `widget/widget.json`. The two read tools are read-only. Only `reset_log` is marked destructive. If Claude blocks this connector or requires interactive approval for every call, keep the old widget installed.
 3. Ask Claude to check the widget files from the intended Git branch against the connected tools. Use a separate test widget first. Confirm that both accounts can read the same test data, updates appear after refresh, and Reset asks for a second tap. Keep both existing widgets until the test succeeds. Older widgets count top-ups as regular feeds, so update both phones together.
 
@@ -59,7 +59,7 @@ Use Node 22 or later, `npm ci`, then `node --test`. The tests use an in-memory s
    - Server changes (`api/`) deploy to production when you push. Both phones get them right away.
    - Widget changes (`widget/`) reach a phone only after step 2.
 2. **Update each phone from the Claude app:**
-   > Update my Feeding Clock widget from https://github.com/ayalcoh/baby-feeds. Use the repo's `widget/` files as they are, and connect to Feeding Clock. Keep all credentials outside the widget.
+   > Update my Feeding Clock widget from https://github.com/ayalcoh/baby-feeds. Use the repo's `widget/` files as they are, and connect to the Baby-feeds-opal MCP connector. Keep all credentials outside the widget.
 3. **If the app's Claude changed the code** to pass its widget checks (it says so), copy the published `widget.js` back into the repo. Otherwise the repo and the phones drift apart.
 
 If you change the server's reply format, change `widget/widget.js` in the same commit. See `CLAUDE.md` for the rules.
