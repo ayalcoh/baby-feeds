@@ -18,6 +18,7 @@ const KEEP = 200;
 const MIN = 60 * 1000;
 const UNDO_MS = 15 * MIN;
 const DOUBLE_TAP_MS = 60 * 1000;
+const AFTER_DONE_MS = 10 * 1000; // "Done" turns into the side buttons, so a double tap on it can land on one
 const TEST = false; // true only while testing writes with GET
 
 // Private store, read with useCache: false so a read always sees the latest write.
@@ -86,6 +87,8 @@ export function apply(d, q, now) {
     case "feed": {
       if (last?.kind === "pending") break;
       if (last && last.end == null && now - (last.t ?? last.at) < DOUBLE_TAP_MS) break; // a double tap on the same feed
+      // Same side only: a quick switch to the other side is a real feed.
+      if (last?.end != null && last.side === (q.side === "R" ? "R" : "L") && now >= last.end && now - last.end < AFTER_DONE_MS) break;
       const all = [...feeds, { at: now, side: q.side === "R" ? "R" : "L", t: now }];
       if (all.length > KEEP) d.history = [...d.history, ...all.slice(0, all.length - KEEP)];
       d.feeds = all.slice(-KEEP);
