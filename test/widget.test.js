@@ -51,23 +51,63 @@ test("two phones share the suggestion, reminder, correction and undo", async () 
   assert.equal(a.info().last.kind, "topup");
   a.ctx.now += 15 * MIN;
   await a.tap("feed");
+  a.ctx.now += 6 * MIN;
   await a.tap("end");
   await b.tap("classify", { id, kind: "regular" });
   assert.equal(log.feeds.at(-1).kind, "pending");
 });
 
 test("suggestion boundaries and legacy clients", () => {
-  for (const [gap, duration, suggest, expected] of [[60,10,"1",true],[61,5,"1",false],[30,10.01,"1",false],[15,5,undefined,false]]) {
+  for (const [gap, duration, suggest, expected] of [[60,10,"1","pending"],[61,5,"1","pending"],[240,5,"1","pending"],[30,4.99,"1","topup"],[240,1,"1","topup"],[30,10.01,"1",undefined],[15,5,undefined,undefined],[15,1,undefined,undefined]]) {
     const log = parse({ feeds: [feed(-20-gap), { at: now }] });
     apply(log, { op: "end", suggest }, now + duration * MIN);
-    assert.equal(log.feeds.at(-1).kind === "pending", expected);
+    assert.equal(log.feeds.at(-1).kind, expected);
   }
+});
+
+test("a short session after the reminder is due asks, and a top-up leaves the reminder due", async () => {
+  const log = parse({ feeds: [feed(-200), { at: now, side: "R", t: now }] });
+  const { w, ctx, info, tap } = phone(log, now);
+  ctx.now = now + 5 * MIN;
+  await w.load(ctx);
+  await tap("end");
+  assert.equal(info().last.kind, "pending");
+  for (const family of ["small","medium","large","extraLarge","extraWide"])
+    assert.match(JSON.stringify(w.render({ ...ctx, family })), /Top-up · Now/);
+  await tap("classify", { id: String(now), from: "pending", kind: "topup" });
+  assert.equal(info().due, true);
+  await tap("classify", { id: String(now), from: "topup", kind: "regular" });
+  assert.equal(info().nextAt, now + 180 * MIN);
+});
+
+test("the first session is never a top-up", () => {
+  const log = parse({ feeds: [{ at: now }] });
+  apply(log, { op: "end", suggest: "1" }, now + 2 * MIN);
+  assert.equal(log.feeds.at(-1).kind, undefined);
+});
+
+test("an automatic top-up keeps the reminder, does not block the next feed, and can be changed or undone", async () => {
+  const log = parse({ feeds: [feed(-60), { at: now, side: "R", t: now }] });
+  const { w, ctx, info, tap } = phone(log, now);
+  ctx.now = now + 3 * MIN;
+  await w.load(ctx);
+  await tap("end");
+  assert.equal(info().last.kind, "topup");
+  assert.equal(info().summary, "1 feed · 1 top-up today");
+  assert.equal(info().nextAt, now + 120 * MIN);
+  await tap("classify", { id: String(now), from: "topup", kind: "regular" });
+  assert.equal(info().nextAt, now + 180 * MIN);
+  await tap("undo");
+  assert.equal(info().last.kind, "topup");
+  ctx.now += MIN;
+  await tap("feed", { side: "L" });
+  assert.equal(log.feeds.length, 3);
 });
 
 test("today runs midnight to midnight in Israel, with milestones in all layouts", async () => {
   for (let n = 7; n <= 13; n++) {
     // 23:00 yesterday counts for yesterday only; the rest run from 02:00 to 22:00 today.
-    const log = parse({ feeds: [feed(-23 * 60, evening), ...Array.from({length:n-1}, (_, k) => feed((k-n+1)*100, evening)), {at:evening,side:"R"}] });
+    const log = parse({ feeds: [feed(-23 * 60, evening), ...Array.from({length:n-1}, (_, k) => feed((k-n+1)*100, evening)), {at:evening-15*MIN,side:"R"}] });
     const { w, ctx, info, tap } = phone(log, evening);
     await w.load(ctx);
     assert.equal(info().count, n-1);

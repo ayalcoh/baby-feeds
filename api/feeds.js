@@ -61,9 +61,9 @@ const midnightOf = ms => { const local = ms + offsetAt(ms), m = local - (((local
 const sinceMidnight = (feeds, now) => { const from = midnightOf(now); return feeds.filter(f => f.end != null && f.at >= from && f.at <= now); };
 function finish(feeds, f, now, suggest) {
   const previous = anchorOf(feeds.slice(0, -1));
-  const gap = f.at - previous?.end;
-  if (suggest && previous?.end != null && gap >= 0 && gap <= 60 * MIN && f.end - f.at <= 10 * MIN)
-    f.kind = "pending";
+  // However long after the previous feed: under 5 minutes is a top-up, 5 to 10 minutes asks the parents.
+  if (suggest && previous && f.end - f.at <= 10 * MIN)
+    f.kind = f.end - f.at < 5 * MIN ? "topup" : "pending";
   if (regular(f)) {
     const count = sinceMidnight([...feeds.slice(0, -1), f], now).filter(regular).length;
     const alreadyCelebrated = feeds.some(row => row.celebration?.count === count && row.celebration.at >= midnightOf(now));

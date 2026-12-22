@@ -17,7 +17,9 @@ A feed that was never ended stops counting as "in progress" 3 hours after its st
 
 ## Top-ups and celebrations
 
-Tap **Done** within 10 minutes of starting a session that began within 60 minutes of the previous regular feed ending. The widget saves the end time and offers two choices, each showing the resulting reminder time.
+A session under 5 minutes is saved as a top-up automatically, however long after the previous feed. Use the pencil to change it to regular.
+
+Tap **Done** 5 to 10 minutes after starting and the widget asks. It saves the end time and offers two choices, each showing the resulting reminder time.
 
 - **Top-up** keeps the earlier reminder and ring. The next side still alternates from the latest session.
 - **Regular** starts the three-hour interval from this session’s start.

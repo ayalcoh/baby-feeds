@@ -99,11 +99,12 @@ test("widget actions reach MCP through the SDK without direct web requests or em
   }
   const a = await install(env.FEED_KEY_A), b = await install(env.FEED_KEY_B);
   await a.tap("feed", { side: "L" });
-  await a.tap("nudge", { field: "at", by: -5 });
+  for (let k = 0; k < 3; k++) await a.tap("nudge", { field: "at", by: -5 });
   await a.tap("end");
   await b.tap("refresh");
   assert.equal(b.ctx.state.feeds[0].side, "L");
   await b.tap("feed", { side: "R" });
+  await b.tap("nudge", { field: "at", by: -5 });
   await b.tap("end");
   const last = b.ctx.state.feeds.at(-1);
   assert.equal(last.kind, "pending");
