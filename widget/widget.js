@@ -147,12 +147,13 @@ const promptView = (base, i) => VStack({ ...base, spacing: 2 },
   choice(i, "regular", "Regular · " + i.clock(i.last.at + INTERVAL)));
 
 // The fix view: move the start or the end of the last feed, or take back the last change.
-// Medium fixes the start while feeding and the end after it. The large sizes show both.
-const fixView = (i, wide) => { const f = i.last, fields = !f ? [] : f.end == null ? ["at"] : wide ? ["at", "end"] : ["end"];
+// Medium shows one time: the start while feeding, then the end, with a button to switch to the start. The large sizes show both.
+const fixView = (i, wide, field) => { const f = i.last, fields = !f ? [] : f.end == null ? ["at"] : wide ? ["at", "end"] : [field === "at" ? "at" : "end"];
+  const swap = !wide && f?.end != null ? quiet(field === "at" ? "Fix end" : "Fix start", "swap", { field: field === "at" ? "end" : "at" }, { height: 32, font: 14, width: 82, padding: { horizontal: 4 } }) : null;
   return VStack({ align: "leading", spacing: 0, ...FULL },
     fields.length ? VStack({ align: "leading", spacing: 4, maxWidth: "infinity" }, fields.map(k => VStack({ align: "leading", spacing: 4, maxWidth: "infinity" }, second(k === "at" ? "Started" : "Ended", 15), stepper(i, k, wide))))
       : second("Last change", 15),
-    Spacer({ minLength: 2 }), wide ? null : changeKind(i), Spacer({ minLength: 2 }),
+    Spacer({ minLength: 2 }), wide ? null : HStack({ spacing: 8, maxWidth: "infinity" }, swap, changeKind(i, true)), Spacer({ minLength: 2 }),
     wide ? HStack({ spacing: 8, maxWidth: "infinity" },
       Button({ action: "undo", hidden: !i.canUndo }, pill("Undo", INK, { height: 32, padding: { horizontal: 12 }, background: SOFT, fixedSize: true })),
       changeKind(i, true) ?? Spacer({ minLength: 0 }), historyBtn(32),
@@ -274,6 +275,8 @@ widget = {
     nudge(ctx, a) { return run(ctx, "nudge_feed", { field: a.field, by: a.by }); },
     // Opens the fix view with the newest log, so a fix never lands on an old feed.
     fix(ctx) { ctx.state.fix = { fam: ctx.family, until: ctx.now + FIX_OPEN }; ctx.isTap = true; return widget.load(ctx); },
+    // Medium only: the start and the end take turns in the fix view.
+    swap(ctx, a) { ctx.state.fix = { fam: ctx.family, field: a.field, until: ctx.now + FIX_OPEN }; },
     close(ctx) { ctx.state.fix = ctx.state.armed = ctx.state.archive = null; },
     reset(ctx) { return run(ctx, "reset_log"); },
     undo(ctx) { return run(ctx, "undo_feed"); },
@@ -296,7 +299,7 @@ widget = {
       else if (a.newer) return run(ctx, "read_history", { after: a.sessions[0].at });
     },
   },
-  leftOut: { small: ["nudge", "refresh"] },
+  leftOut: { small: ["nudge", "refresh", "swap"], large: ["swap"], extraLarge: ["swap"] },
   timeline(ctx) {
     const s = ctx.state, feeds = s.feeds ?? [], last = anchorOf(feeds) ?? feeds.at(-1), out = [];
     if (s.armed?.until > ctx.now) out.push({ at: s.armed.until, state: { armed: null } });
@@ -335,7 +338,8 @@ widget = {
     // Starting or ending a feed slides the new screen in.
     const scene = i.feeding ? "feeding" : "idle", slide = { id: scene, transition: i.feeding ? "push:bottom" : "push:top", animation: { curve: "snappy", value: scene } };
     const fix = ctx.state.fix, fixOn = fix?.fam === f && ctx.now < fix.until && i.canFix;
-    if (i.last?.kind === "pending") return promptView(base, i);
+    // A correction can pass through 5 to 10 minutes on its way. The question waits until the fix view closes.
+    if (i.last?.kind === "pending" && !(fixOn && f !== "small")) return promptView(base, i);
     if (f === "small") { const row = primary => HStack({ spacing: 8, maxWidth: "infinity", margin: { horizontal: -4 } }, primary, i.canFix ? fixBtn(36) : null);
       if (fixOn) return VStack(base,
         HStack({ spacing: 4, maxWidth: "infinity" }, second("Last feed", 15), Spacer({ minLength: 0 }), historyBtn(32)),
@@ -352,7 +356,7 @@ widget = {
           row(main(SIDE[i.nextSide], "feed", { side: i.nextSide }, { height: 36, maxWidth: "infinity", padding: { horizontal: 8 } }))); }
     // Medium: the ring is the picture. Beside it only the time, the side and one row of controls; fixes open in place.
     if (f === "medium") return HStack({ ...base, ...slide, spacing: 16 }, ring(H - 40, 10, i, 17, ctx),
-      VStack({ spacing: 0, ...FULL, id: fixOn ? "fix" : "main", transition: "opacity", animation: { curve: "snappy", value: fixOn ? 1 : 0 } }, fixOn ? fixView(i, false)
+      VStack({ spacing: 0, ...FULL, id: fixOn ? "fix" : "main", transition: "opacity", animation: { curve: "snappy", value: fixOn ? 1 : 0 } }, fixOn ? fixView(i, false, fix.field)
         : ZStack({ align: "topTrailing", ...FULL }, VStack({ align: "leading", spacing: 0, ...FULL }, head(i, 34, false), Spacer({ minLength: 4 }), buttons(i, 32, false, false)), wifeLink(i, 32, false))));
     const top = (d, heroFont) => HStack({ spacing: 16, height: d, maxWidth: "infinity" }, ring(d, d < 110 ? 8 : 10, i, d < 110 ? 17 : 20, ctx), head(i, heroFont, true));
     const body = avail => rowsList(ctx, i, avail);

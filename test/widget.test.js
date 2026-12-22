@@ -422,3 +422,91 @@ test("a celebration shows on a phone that loads late, until the next feed starts
   assert.ok(info().feeding);
   assert.ok(!info().cheering);
 });
+
+test("a corrected time decides the type again", async () => {
+  const log = parse({ feeds: [feed(-120), { at: now, side: "R", t: now }] });
+  const { w, ctx, info, tap } = phone(log, now);
+  ctx.family = "large";
+  ctx.now = now + 3 * MIN;
+  await w.load(ctx);
+  await tap("end");
+  assert.equal(info().last.kind, "topup");
+  await tap("fix");
+  await tap("nudge", { field: "at", by: -5 });
+  assert.equal(info().last.kind, "pending");
+  // The question must not cover the steps in the middle of a correction.
+  for (const family of ["medium", "large", "extraLarge", "extraWide"]) {
+    ctx.state.fix.fam = family;
+    const open = JSON.stringify(w.render({ ...ctx, family }));
+    assert.doesNotMatch(open, /"Top-up\?"/);
+    assert.match(open, /5 minutes earlier/);
+  }
+  ctx.state.fix.fam = "large";
+  await tap("nudge", { field: "at", by: -5 });
+  assert.equal(info().last.kind, undefined);
+  assert.equal(info().nextAt, now + 170 * MIN);
+  assert.equal(info().count, 2);
+  await tap("undo");
+  assert.equal(info().last.kind, "pending");
+  await tap("close");
+  assert.match(JSON.stringify(w.render(ctx)), /Top-up\?/);
+});
+
+test("a late Done corrected to a short session asks and drops its celebration", () => {
+  const log = parse({ feeds: [...Array.from({ length: 7 }, (_, k) => feed(-645 + k * 90, evening)), { at: evening, side: "R", t: evening }] });
+  const at = evening + 12 * MIN, go = q => apply(log, { suggest: "1", ...q }, at);
+  go({ op: "end" });
+  assert.equal(log.feeds.at(-1).celebration.count, 8);
+  go({ op: "nudge", field: "end", by: -1 });
+  assert.equal(log.feeds.at(-1).celebration.count, 8);
+  go({ op: "nudge", field: "end", by: -5 });
+  assert.equal(log.feeds.at(-1).kind, "pending");
+  assert.equal(log.feeds.at(-1).celebration, undefined);
+  go({ op: "nudge", field: "end", by: 5 });
+  assert.equal(log.feeds.at(-1).kind, undefined);
+  assert.equal(log.feeds.at(-1).celebration.count, 8);
+});
+
+test("a parent's choice survives corrections, and so do the first session and older clients", () => {
+  for (const kind of ["regular", "topup"]) {
+    const log = parse({ feeds: [feed(-120), { at: now, side: "R", t: now }] });
+    const at = now + 7 * MIN, go = q => apply(log, { suggest: "1", ...q }, at);
+    go({ op: "end" });
+    go({ op: "classify", id: String(now), kind });
+    for (const by of [-5, -5, 5, 5, 5]) go({ op: "nudge", field: "at", by });
+    assert.equal(log.feeds.at(-1).kind, kind);
+  }
+  const first = parse({ feeds: [{ at: now, end: now + 12 * MIN, side: "L" }] });
+  apply(first, { op: "nudge", field: "end", by: -10, suggest: "1" }, now + 12 * MIN);
+  assert.equal(first.feeds[0].kind, undefined);
+  const old = parse({ feeds: [feed(-120), { at: now, end: now + 12 * MIN, side: "R" }] });
+  apply(old, { op: "nudge", field: "end", by: -5 }, now + 12 * MIN);
+  assert.equal(old.feeds.at(-1).kind, undefined);
+});
+
+test("medium can fix the start after Done", async () => {
+  const log = parse({ feeds: [feed(-120), { at: now, side: "R", t: now }] });
+  const { w, ctx, info, tap } = phone(log, now);
+  ctx.now = now + 3 * MIN;
+  await w.load(ctx);
+  const shown = () => JSON.stringify(w.render(ctx));
+  await tap("fix");
+  assert.match(shown(), /Start 5 minutes earlier/);
+  assert.doesNotMatch(shown(), /Fix (start|end)/); // nothing to switch to while feeding
+  await tap("close");
+  await tap("end");
+  await tap("fix");
+  assert.match(shown(), /End 5 minutes earlier/);
+  assert.match(shown(), /Fix start/);
+  await tap("swap", { field: "at" });
+  for (let k = 0; k < 4; k++) {
+    assert.match(shown(), /Start 5 minutes earlier/);
+    assert.match(shown(), /Fix end/);
+    await tap("nudge", { field: "at", by: -5 });
+  }
+  assert.equal(info().last.kind, undefined);
+  assert.equal(info().last.at, now - 20 * MIN);
+  await tap("close");
+  await tap("fix");
+  assert.match(shown(), /End 5 minutes earlier/);
+});

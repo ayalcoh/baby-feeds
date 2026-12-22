@@ -71,16 +71,27 @@ function finish(feeds, f, now, suggest) {
   }
 }
 
+// A corrected time decides the type again, unless a parent chose it. Only a new type touches the celebration.
+function recheck(feeds, f, now) {
+  if (f.end == null || f.chosen) return;
+  const { kind, celebration, ...fresh } = f;
+  finish(feeds, fresh, now, true);
+  if ((fresh.kind ?? "regular") === (kind ?? "regular")) return;
+  f.kind = fresh.kind;
+  f.celebration = fresh.celebration;
+}
+
 // Applies one change to d. Returns "bad" for an unknown op, else whether d changed.
 export function apply(d, q, now) {
   const feeds = d.feeds, last = feeds.at(-1), before = feeds;
   // Changes to the last feed. Its start stays after the previous feed's start and not in the future;
   // its end stays between its start and now.
-  const edit = ch => {
+  const edit = (ch, again = false) => {
     if (!last) return;
     const prev = feeds.at(-2), f = { ...last, ...ch };
     f.at = Math.min(now, Math.max(prev ? prev.at + MIN : 0, f.at));
     if (f.end != null) f.end = Math.min(now, Math.max(f.at, f.end));
+    if (again && (f.at !== last.at || f.end !== last.end)) recheck(feeds, f, now);
     if (f.at !== last.at || f.end !== last.end || f.side !== last.side || f.kind !== last.kind) d.feeds = [...feeds.slice(0, -1), f];
   };
   switch (q.op) {
@@ -108,7 +119,7 @@ export function apply(d, q, now) {
           (q.from && q.from !== (last.kind ?? "regular")) ||
           (q.kind !== "regular" && q.kind !== "topup") || q.kind === (last.kind ?? "regular")) break;
       if (q.kind === "topup" && !anchorOf(feeds.slice(0, -1))) break;
-      const f = { ...last, kind: q.kind, celebration: null };
+      const f = { ...last, kind: q.kind, celebration: null, chosen: true };
       finish(feeds, f, now, false);
       d.feeds = [...feeds.slice(0, -1), f];
       break;
@@ -120,7 +131,7 @@ export function apply(d, q, now) {
     }
     case "nudge": {
       const by = num(q.by, -60, 60), field = q.field === "end" ? "end" : "at";
-      if (by && last && last[field] != null) edit({ [field]: last[field] + by * MIN });
+      if (by && last && last[field] != null) edit({ [field]: last[field] + by * MIN }, q.suggest === "1");
       break;
     }
     case "side":

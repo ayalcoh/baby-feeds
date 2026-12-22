@@ -11,7 +11,7 @@ Each session records side, start and end.
 
 1. Tap the side (**Left** / **Right**) when the feed starts. The start time is stamped.
 2. While feeding, the widget shows **Done**. Tap it when the feed ends. The end time is stamped.
-3. Tapped late? The pencil opens the fix view: **−5** moves the time 5 minutes earlier, **+1** moves it 1 minute later. Medium fixes the start while feeding and the end afterwards; the large sizes show both, with −5, −1, +1 and +5. Undo and reset log are in the same view.
+3. Tapped late? The pencil opens the fix view: **−5** moves the time 5 minutes earlier, **+1** moves it 1 minute later. Medium fixes the start while feeding and the end afterwards, with **Fix start** to switch; the large sizes show both, with −5, −1, +1 and +5. Undo and reset log are in the same view.
 
 A feed that was never ended stops counting as "in progress" 3 hours after its start. Undo takes back the last change for 15 minutes.
 
@@ -23,6 +23,8 @@ Tap **Done** 5 to 10 minutes after starting and the widget asks. It saves the en
 
 - **Top-up** keeps the earlier reminder and ring. The next side still alternates from the latest session.
 - **Regular** starts the three-hour interval from this session’s start.
+
+Correcting the start or end with the pencil checks the length again, so the type can change or the widget can ask. A type that a parent chose stays.
 
 Either parent can choose. Until then, the earlier reminder stands and the widget asks you to choose before logging another session. Use the pencil to reclassify the latest completed session. The first feed needs to establish a reminder, so it stays regular.
 
@@ -86,7 +88,7 @@ Calls to the two legacy endpoints need `?h=<household ID>`. A wrong ID returns 4
 | `POST /api/feeds?h=…&op=undo` | takes back the last change, within 15 min |
 | `POST /api/feeds?h=…&op=reset` | clears the log (undo brings it back within 15 min) |
 
-A feed: `at` = start, `end` = end (missing while feeding or if never set), `t` = when it was logged. Optional `kind` is `pending`, `regular` (default), or `topup`. Optional `celebration` records the count and server time. Times are always the server's clock: the widget sends "M minutes ago", never a time of its own. `clearedAt` is kept for widgets from before `undoUntil`.
+A feed: `at` = start, `end` = end (missing while feeding or if never set), `t` = when it was logged. Optional `kind` is `pending`, `regular` (default), or `topup`. Optional `chosen` marks a type that a parent picked. Optional `celebration` records the count and server time. Times are always the server's clock: the widget sends "M minutes ago", never a time of its own. `clearedAt` is kept for widgets from before `undoUntil`.
 
 Every POST returns the full updated log.
 
