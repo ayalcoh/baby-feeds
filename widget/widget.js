@@ -171,7 +171,7 @@ const head = (i, heroFont, wide) => VStack({ align: "leading", spacing: wide ? 2
 const rowsList = (ctx, i, avail) => {
   if (!i.feeds.length) return VStack({ spacing: 8, ...FULL }, Icon("moon-stars", { font: 28, style: "duotone", color: INK, fill: GOLD }), second("Every 3 hours, sides alternate", 15, { textAlign: "center" }));
   const n = Math.max(1, Math.min(12, Math.floor((avail - 32) / 32))), h = (avail - 32) / n;
-  const list = [...i.feeds].reverse().slice(0, 40);
+  const list = [...i.feeds].reverse().slice(0, 20);
   const row = f => HStack({ spacing: 8, height: h, maxWidth: "infinity" },
     t(i.span(f), 15, "semibold", { width: 118, frameAlign: "leading", monospacedDigit: true }),
     second(SIDE[f.side] + (f.kind === "topup" ? " · Top-up" : f.kind === "pending" ? " · ?" : ""), 14, { ...LEFT, minScale: 0.75 }),
