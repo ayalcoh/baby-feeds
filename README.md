@@ -24,7 +24,7 @@ Tap **Done** within 10 minutes of starting a session that began within 60 minute
 
 Either parent can choose. Until then, the earlier reminder stands and the widget asks you to choose before logging another session. Use the pencil to reclassify the latest completed session. The first feed needs to establish a reminder, so it stays regular.
 
-The card counts completed sessions started since midnight in Israel, with top-ups separate. Regular feeds 8 through 12 each get a celebratory icon for up to five minutes. Milestones reset at midnight in Israel, even when the phone is in another time zone. Celebrations never change the reminder. These counts describe the log and cannot establish milk intake.
+The card counts completed sessions started since midnight in Israel, with top-ups separate. Regular feeds 8 through 12 each get a celebratory icon and message until the next session starts, the next feed is due, or midnight in Israel. Milestones reset at midnight in Israel, even when the phone is in another time zone. Celebrations never change the reminder. These counts describe the log and cannot establish milk intake.
 
 ## Install Feeding Clock with a Claude connector
 

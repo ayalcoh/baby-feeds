@@ -83,7 +83,7 @@ test("today runs midnight to midnight in Israel, with milestones in all layouts"
     }
     for (const render of Object.values(w.lockScreen)) render(ctx);
     ctx.now += 5 * MIN;
-    assert.ok(!info().cheering);
+    assert.equal(!!info().cheering, n >= 8 && n <= 12); // no short timer
     ctx.now = Date.UTC(2026, 5, 1, 20, 59);  // 23:59 in Tel Aviv: still today
     assert.equal(info().count, n);
     ctx.now = Date.UTC(2026, 5, 1, 21, 1);   // 00:01 in Tel Aviv: a new day
@@ -279,7 +279,7 @@ test("a feed spanning Israeli midnight belongs to its start day and keeps its re
   assert.ok(!info().cheering);
 });
 
-test("an eighth-feed celebration stops at midnight even inside its five-minute window", async () => {
+test("an eighth-feed celebration stops at midnight even before the next feed is due", async () => {
   const midnight = Date.UTC(2026, 5, 1, 21);
   const feeds = Array.from({ length: 7 }, (_, k) => feed((k - 7) * 120, midnight));
   feeds.push({ at: midnight - 20 * MIN, side: "R" });
@@ -357,4 +357,28 @@ test("pending top-up control refreshes without starting a feed", async () => {
   assert.deepEqual(calls, ["read_feeds"]);
   assert.equal(ctx.state.feeds.length, 2);
   assert.match(JSON.stringify(w.render(ctx)), /Top-up\?/);
+});
+
+test("a celebration shows on a phone that loads late, until the next feed starts or is due", async () => {
+  const noon = Date.UTC(2026, 5, 1, 12);
+  const feeds = Array.from({ length: 7 }, (_, k) => feed((k - 7) * 90, noon));
+  const log = parse({ feeds: [...feeds, { at: noon, side: "R" }] });
+  apply(log, { op: "end" }, noon + 20 * MIN);
+  assert.equal(log.feeds.at(-1).celebration.count, 8);
+  const { w, ctx, info } = phone(log, noon + 100 * MIN);
+  await w.load(ctx);
+  assert.ok(info().cheering);
+  assert.match(JSON.stringify(w.render(ctx)), /Great job, team!/);
+  const due = noon + 180 * MIN;
+  assert.ok(w.timeline(ctx).some(e => e.at === due + 1000)); // redraws to the bell without a load
+  ctx.now = due - 1;
+  assert.ok(info().cheering);
+  ctx.now = due + 1000;
+  assert.ok(!info().cheering);
+  assert.doesNotMatch(JSON.stringify(w.render(ctx)), /Great job, team!/);
+  ctx.now = noon + 120 * MIN;
+  apply(log, { op: "feed", side: "L" }, ctx.now);
+  await w.load(ctx);
+  assert.ok(info().feeding);
+  assert.ok(!info().cheering);
 });

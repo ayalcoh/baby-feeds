@@ -70,7 +70,8 @@ const info = ctx => {
   const sessions = sinceMidnight(feeds, now), count = sessions.filter(regular).length;
   const topups = sessions.filter(f => f.kind === "topup").length;
   const event = last?.celebration;
-  const cheering = event && event.count === count && now < event.at + 5 * MIN;
+  // Stays until the next session starts, the next feed is due or the day ends, so both phones get to show it.
+  const cheering = event && event.count === count && !due;
   const feedsToday = count + (count === 1 ? " feed" : " feeds") + " today";
   const summary = count + (count === 1 ? " feed" : " feeds") + " · " + topups + (topups === 1 ? " top-up" : " top-ups") + " today";
   const compact = topups ? summary : feedsToday;
@@ -307,8 +308,6 @@ widget = {
     if (s.byTap && s.loadedAt && (!last || ctx.now >= last.at + INTERVAL)) {
       for (let k = 1; k <= 6; k++) out.push({ at: ctx.now + k * 30 * MIN, state: {} });
     }
-    const until = feeds.at(-1)?.celebration?.at + 5 * MIN;
-    if (until > ctx.now) out.push({ at: until, state: {} });
     // The ring moves every 30 minutes: enough to read, light on the phone's memory (the app's checker rejects more).
     if (last) for (let at = ctx.now + 30 * MIN; at <= last.at + INTERVAL + 30 * MIN && out.length < 16; at += 30 * MIN) out.push({ at, state: {} });
     if (last && last.at + INTERVAL > ctx.now) out.push({ at: last.at + INTERVAL + 1000, state: {} });
