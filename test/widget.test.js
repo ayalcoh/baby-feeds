@@ -255,6 +255,7 @@ test("confirmation never clears the displayed log before a second tap and expire
 test("history crosses page boundaries in both directions after reset", async () => {
   const log = parse({ history: Array.from({ length: 42 }, (_, k) => feed(-60 * (42-k))) });
   const { ctx, tap, w } = phone(log);
+  ctx.family = "small";
   await w.load(ctx);
   await tap("history");
   for (let i = 41; i >= 0; i--) {
@@ -532,5 +533,25 @@ test("the count line names top-ups in every size but small", async () => {
     assert.match(tree, family !== "small" ? /"2 feeds · 1 top-up"/ : /"2 feeds today"/);
     if (family === "small") assert.doesNotMatch(tree, /1 top-up/);
     assert.equal(/ · Top-up/.test(tree), !["small", "medium"].includes(family));
+  }
+});
+
+test("the history list pages through every session with none skipped or repeated", async () => {
+  for (const [family, n] of [["medium", 3], ["large", 8], ["extraLarge", 14], ["extraWide", 8]]) {
+    const log = parse({ history: Array.from({ length: 47 }, (_, k) => feed(-60 * (47 - k))) });
+    const { ctx, tap, w } = phone(log);
+    ctx.family = family;
+    await w.load(ctx);
+    await tap("history");
+    const page = () => { w.render(ctx); const a = ctx.state.archive; return a.sessions.slice(a.index, a.index + n).map(f => f.at); };
+    const pages = [page()];
+    for (let k = 1; k < Math.ceil(47 / n); k++) { await tap("older"); pages.push(page()); }
+    assert.deepEqual(pages.flat(), log.history.map(f => f.at).reverse());
+    const last = JSON.stringify(ctx.state.archive.index);
+    await tap("older"); // nothing older
+    assert.equal(JSON.stringify(ctx.state.archive.index), last);
+    for (let k = pages.length - 2; k >= 0; k--) { await tap("newer"); assert.deepEqual(page(), pages[k]); }
+    await tap("newer"); // nothing newer
+    assert.deepEqual(page(), pages[0]);
   }
 });

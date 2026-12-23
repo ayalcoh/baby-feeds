@@ -229,7 +229,9 @@ async function run(ctx, tool, input = {}) {
   s.armed = null;
   if (tool === "read_history") {
     if (!Array.isArray(reply.data?.sessions)) throw new Error("History unavailable");
-    s.archive = { ...reply.data, index: input.after ? Math.max(0, reply.data.sessions.length - 1) : 0, until: ctx.now + FIX_OPEN, family: ctx.family };
+    // Going newer lands on the page that ends just before the one on screen.
+    const rows = reply.data.sessions, ahead = rows.filter(f => f.at > input.after).length;
+    s.archive = { ...reply.data, index: input.after ? Math.max(0, ahead - (PAGE[ctx.family] ?? 1)) : 0, until: ctx.now + FIX_OPEN, family: ctx.family };
     s.fix = null;
     return;
   }
@@ -245,6 +247,22 @@ async function run(ctx, tool, input = {}) {
 
 const refreshBtn = i => Button({ action: "refresh", label: "Refresh feeding log" },
   t(i.retry ? "Tap again" : i.count + " · " + i.age, 13, "semibold", { color: GOLD, minScale: 0.75, lineLimit: 1, height: 32, minWidth: 32 }));
+// Sessions on one page of the history. Small shows one in full, the others a list.
+const PAGE = { small: 1, medium: 3, large: 8, extraLarge: 14, extraWide: 8 };
+const pager = (i, a, n, spacing) => [round("caret-left", "Older", "older", 32, !a.sessions.length || (!a.more && a.index + n >= a.sessions.length)),
+  round("caret-right", "Newer", "newer", 32, !a.index && !a.newer), spacing ? Spacer({ minLength: 0 }) : null, closeBtn(32)];
+// The day stands at its first row only.
+const historyList = (base, i, a, n) => {
+  const rows = a.sessions.slice(a.index, a.index + n), day = f => sayDay(dayOf(f.at, i.zone), { month: "short", day: "numeric" });
+  return VStack({ ...base, spacing: 0 },
+    rows.length ? rows.map((f, k) => HStack({ spacing: 6, height: n > 3 ? 33 : 27, maxWidth: "infinity" },
+      t(k && day(rows[k - 1]) === day(f) ? "" : day(f), 13, "regular", { color: S.muted, width: 46, frameAlign: "leading" }),
+      t(i.span(f), 15, "semibold", { width: 102, frameAlign: "leading", monospacedDigit: true, minScale: 0.8 }),
+      second(SIDE[f.side] + (f.kind === "topup" ? " · Top-up" : f.kind === "pending" ? " · ?" : ""), 14, { ...LEFT, minScale: 0.75 }),
+      t(f.end != null ? dur(f.end - f.at) : "", 13, "regular", { color: S.muted, fixedSize: true }))) : second("No history", 15),
+    Spacer({ minLength: 0 }),
+    HStack({ spacing: 8, maxWidth: "infinity" }, pager(i, a, n, true)));
+};
 const archiveView = (base, i, a) => {
   const f = a.sessions[a.index];
   return VStack({ ...base, spacing: 2 },
@@ -254,9 +272,7 @@ const archiveView = (base, i, a) => {
     f && !regular(f) ? second(f.kind === "topup" ? "Top-up" : "Unclassified", 13) : null,
     Spacer({ minLength: 0 }),
     HStack({ spacing: 5 },
-      round("caret-left", "Older", "older", 32, !f || (!a.more && a.index + 1 >= a.sessions.length)),
-      round("caret-right", "Newer", "newer", 32, !a.index && !a.newer),
-      closeBtn(32)));
+      pager(i, a, 1)));
 };
 
 widget = {
@@ -295,16 +311,18 @@ widget = {
     },
     history(ctx) { return run(ctx, "read_history"); },
     older(ctx) {
-      const a = ctx.state.archive;
+      const a = ctx.state.archive, n = PAGE[ctx.family] ?? 1;
       if (!a) return;
-      if (a.index + 1 < a.sessions.length) { a.index++; a.until = ctx.now + FIX_OPEN; }
-      else if (a.more) return run(ctx, "read_history", { before: a.sessions.at(-1).at });
+      const next = a.index + n;
+      // A page that this batch cannot fill starts the next batch, so no page is short but the last.
+      if (a.more && next + n > a.sessions.length) return run(ctx, "read_history", { before: a.sessions[Math.min(next, a.sessions.length) - 1].at });
+      if (next < a.sessions.length) { a.index = next; a.until = ctx.now + FIX_OPEN; }
     },
     newer(ctx) {
-      const a = ctx.state.archive;
+      const a = ctx.state.archive, n = PAGE[ctx.family] ?? 1;
       if (!a) return;
-      if (a.index) { a.index--; a.until = ctx.now + FIX_OPEN; }
-      else if (a.newer) return run(ctx, "read_history", { after: a.sessions[0].at });
+      if (a.newer && a.index < n) return run(ctx, "read_history", { after: a.sessions[a.index].at });
+      if (a.index) { a.index = Math.max(0, a.index - n); a.until = ctx.now + FIX_OPEN; }
     },
   },
   leftOut: { small: ["nudge", "refresh"] },
@@ -340,7 +358,7 @@ widget = {
     if (armed?.until > ctx.now) return VStack({ ...base, spacing: 4 },
       t(labels[armed.tool] + "?", 16, "bold"), Spacer({ minLength: 0 }),
       main("Tap again", "confirm", {}, { height: 32 }), quiet("Cancel", "close", {}));
-    if (archive?.family === f && archive.until > ctx.now) return archiveView(base, i, archive);
+    if (archive?.family === f && archive.until > ctx.now) return f === "small" ? archiveView(base, i, archive) : historyList(base, i, archive, PAGE[f] ?? 3);
     if (byTap && !loadedAt) return VStack({ ...base, spacing: 8 }, second("Shared log", 15),
       main(i.retry ? "Tap again" : "Load", "refresh", {}, { height: 36 }));
     // Starting or ending a feed slides the new screen in.

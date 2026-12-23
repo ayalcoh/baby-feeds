@@ -51,7 +51,7 @@ Tap the moon ring to refresh (medium and larger); in small, the pencil and the s
 
 ### History
 
-Use the pencil and clock button to browse sessions with the older and newer arrows. The connector requests 20 sessions at a time, including archived feeds. No browser credential is needed. Existing authenticated Safari history bookmarks continue to work. Keep these links private.
+Use the pencil and clock button to browse sessions with the older and newer arrows: one at a time in small, three in medium, eight in large. The connector requests 20 sessions at a time, including archived feeds. No browser credential is needed. Existing authenticated Safari history bookmarks continue to work. Keep these links private.
 
 ### Local checks
 
