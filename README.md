@@ -3,7 +3,7 @@
 A shared breastfeeding log for two parents: one server and one iPhone Home Screen widget, which both phones run from this repo.
 
 - **`api/feeds.js`**: the server, a Vercel Function that stores the log in a private Vercel Blob store. Pushing to `main` deploys it.
-- **`widget/`**: the Claude Home Screen widget both phones run (`widget.js` + `widget.json`), in English (the message to send is in Hebrew). It reads and writes through the Feeding Clock connector, so no key is in the code, and it reloads in the background. Tap the moon ring to load the other phone's changes at once. It shows which side is next and when the next feed is due (3 hours from the start of the last regular feed), a live timer, and today’s totals (Israel time). The main view has only the side buttons, a message icon and a pencil; time fixes, undo and reset are in the pencil's fix view.
+- **`widget/`**: the Claude Home Screen widget both phones run (`widget.js` + `widget.json`), in English (the message to send is in Hebrew). It reads and writes through the Feeding Clock connector, so no key is in the code, and it reloads in the background. Tap the moon ring to load the other phone's changes at once. It shows which side is next and when the next feed is due (3 hours from the start of the last regular feed), a live timer, and today’s totals (Israel time). The card is blue by day, near-black with dim amber from 21:00 to 5:00, and red while a feed is due. The main view has only the side buttons, a message icon and a pencil; time fixes, undo and reset are in the pencil's fix view.
 
 ## How a feed is logged
 
@@ -11,7 +11,7 @@ Each session records side, start and end.
 
 1. Tap the side (**Left** / **Right**) when the feed starts. The start time is stamped.
 2. While feeding, the widget shows **Done**. Tap it when the feed ends. The end time is stamped.
-3. Tapped late? The pencil opens the fix view: **−5** moves the time 5 minutes earlier, **+1** moves it 1 minute later. Medium fixes the start while feeding and the end afterwards, with **Fix start** to switch; the large sizes show both, with −5, −1, +1 and +5. Undo and reset log are in the same view.
+3. Tapped late? The pencil opens the fix view: **−5** moves the time 5 minutes earlier, **+1** moves it 1 minute later. Medium and larger show the start and the end together, with −5, −1, +1 and +5. Undo and reset log are in the same view, and reset is nowhere else.
 
 A feed that was never ended stops counting as "in progress" 3 hours after its start. Undo takes back the last change for 15 minutes.
 
@@ -28,7 +28,7 @@ Correcting the start or end with the pencil checks the length again, so the type
 
 Either parent can choose. Until then, the earlier reminder stands and the widget asks you to choose before logging another session. Use the pencil to reclassify the latest completed session. The first feed needs to establish a reminder, so it stays regular.
 
-The card counts completed sessions started since midnight in Israel, with top-ups separate. Regular feeds 8 through 12 each get a celebratory icon and message until the next session starts, the next feed is due, or midnight in Israel. Milestones reset at midnight in Israel, even when the phone is in another time zone. Celebrations never change the reminder. These counts describe the log and cannot establish milk intake.
+The card counts completed sessions started since midnight in Israel. Top-ups are not in that count: every size but small names them beside it, and the list in the large sizes marks them. Regular feeds 8 through 12 each get a celebratory icon and message until the next session starts, the next feed is due, or midnight in Israel. Milestones reset at midnight in Israel, even when the phone is in another time zone. Celebrations never change the reminder. These counts describe the log and cannot establish milk intake.
 
 ## Install Feeding Clock with a Claude connector
 

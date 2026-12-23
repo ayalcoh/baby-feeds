@@ -22,16 +22,24 @@ const system = ({ ground, ink, gray, accent = ink, muted }) => {
     main: (label, action, args, o = {}) => Button({ action, args }, pill(label, ground, { height: 40, padding: { horizontal: 16 }, background: ink, ...o })),
     quiet: (label, action, args, o = {}) => Button({ action, args }, pill(label, ink, { height: 32, padding: { horizontal: 12 }, background: { color: ink, opacity: 0.14 }, ...o })),
     root: { containerBackground: { linear: [ground, ground] }, tint: accent, color: ink, lineGap: 3, padding: 4, ...FULL } }; };
-const S = system({ ground: { light: "#2046B4", dark: "#132D77" }, ink: { light: "#FFFFFF", dark: "#FFFFFF" }, gray: { light: "#FFFFFFC7", dark: "#FFFFFFB8" }, accent: { light: "#F6DA6F", dark: "#F6DA6F" }, muted: { light: "#FFFFFFBF", dark: "#FFFFFF9E" } });
-const { t, second, main, quiet, pill, root, ink: INK, accent: GOLD } = S;
-const SOFT = { color: INK, opacity: 0.14 }; // quiet controls are a soft chip with no outline
+// The look follows the state: blue by day, near-black with dim amber at night, red while a feed is due.
+const both = c => ({ light: c, dark: c });
+const lookOf = (ground, ink, accent) => system({ ground: both(ground), ink: both(ink), gray: both(ink + "D0"), accent: both(accent), muted: both(ink + "C4") });
+const LOOKS = { day: lookOf("#1F45B0", "#FFFFFF", "#F6DA6F"), due: lookOf("#8A3A2C", "#FFFFFF", "#F6DA6F"),
+  night: lookOf("#14110F", "#D8B48C", "#D98E4A"), dueNight: lookOf("#2C100C", "#E0B08C", "#EE9A62") };
+let S, t, second, main, quiet, pill, root, INK, GOLD, SOFT; // SOFT: quiet controls are a soft chip with no outline
+const wear = name => { S = LOOKS[name]; ({ t, second, main, quiet, pill, root, ink: INK, accent: GOLD } = S); SOFT = { color: INK, opacity: 0.14 }; };
+wear("day");
 const LEFT = { maxWidth: "infinity", frameAlign: "leading", textAlign: "leading" };
 
-// The ground follows the sky outside: night, dawn, day, dusk. All stay dark enough for white text.
-const SKIES = { night: ["#0B1640", "#172867"], dawn: ["#1A2C78", "#33509E"], day: ["#1F45B0", "#2852C2"], dusk: ["#192E85", "#1E3478"] };
+// The ground follows the sky outside: night, dawn, day, dusk. A due feed turns it red.
+const SKIES = { due: ["#7A2E2A", "#A2472F"], dueNight: ["#240C0A", "#36130E"], night: ["#05070F", "#0B1020"], dawn: ["#1A2C78", "#33509E"], day: ["#1F45B0", "#2852C2"], dusk: ["#192E85", "#1E3478"] };
 const hourOf = (ms, zone) => +formatOf("en-US", { hour: "numeric", hourCycle: "h23", timeZone: zone }).format(new Date(ms));
 const skyOf = h => h < 5 || h >= 21 ? "night" : h < 8 ? "dawn" : h < 17 ? "day" : "dusk";
-const sky = ctx => { const [a, b] = SKIES[skyOf(hourOf(ctx.now, ctx.timeZone))]; return { linear: [a, b], from: "top", to: "bottom" }; };
+// Puts the look on and gives the ground.
+const dress = (i, ctx) => { const hour = skyOf(hourOf(ctx.now, ctx.timeZone)), night = hour === "night", due = i.due && !i.feeding;
+  wear(due ? night ? "dueNight" : "due" : night ? "night" : "day");
+  const [a, b] = SKIES[due ? night ? "dueNight" : "due" : hour]; return { linear: [a, b], from: "top", to: "bottom" }; };
 // The times in the next day when the sky changes, for the timeline.
 const skyChanges = ctx => { const out = [], start = Math.ceil(ctx.now / 3600000) * 3600000;
   for (let k = 0; k <= 24; k++) { const at = start + k * 3600000 + 1000; if (skyOf(hourOf(at, ctx.timeZone)) !== skyOf(hourOf(at - 3600000, ctx.timeZone))) out.push({ at, state: {} }); }
@@ -73,10 +81,8 @@ const info = ctx => {
   // Stays until the next session starts, the next feed is due or the day ends, so both phones get to show it.
   const cheering = event && event.count === count && !due;
   const feedsToday = count + (count === 1 ? " feed" : " feeds") + " today";
-  const summary = count + (count === 1 ? " feed" : " feeds") + " · " + topups + (topups === 1 ? " top-up" : " top-ups") + " today";
-  const compact = topups ? summary : feedsToday;
-  // The list header shares its line with Reset and the page arrows, so it drops "today" when there are top-ups.
-  const header = topups ? count + (count === 1 ? " feed" : " feeds") + " · " + topups + (topups === 1 ? " top-up" : " top-ups") : feedsToday;
+  // From medium up the count line names today's top-ups, and then drops "today" to stay short.
+  const withTopups = topups ? count + (count === 1 ? " feed" : " feeds") + " · " + topups + (topups === 1 ? " top-up" : " top-ups") : feedsToday;
   const nextSide = last ? other(last.side) : "L";
   const today = dayOf(now, TZ);
   const canUndo = (s.undoUntil ?? 0) > now;
@@ -87,7 +93,7 @@ const info = ctx => {
     : feeding ? "🍼 מניקה עכשיו: צד " + SIDE_HE[last.side] + ", מ-" + clock(last.at) + "\n" + next
     : "🍼 עדכון הנקה\nאחרונה: " + (last.kind === "topup" ? "השלמה, " : "") + "צד " + SIDE_HE[last.side] + ", " + span(last) + (last.end != null ? " (" + durHe(last.end - last.at) + ")" : "") + "\n" + next;
   const age = s.loadedAt ? "↻ " + Math.max(0, Math.floor((now - s.loadedAt) / MIN)) + "m ago" : "Load";
-  return { age, byTap: s.byTap, retry: s.tapUntil > now, zone: ctx.timeZone, now, feeds, last, nextAt, due, nextSide, feeding, anchor, count, feedsToday, summary, compact, cheering, canUndo, header, canFix: true, frac, hero, clock, span, today, wa: "https://wa.me/?text=" + encodeURIComponent(msg) };
+  return { age, byTap: s.byTap, retry: s.tapUntil > now, zone: ctx.timeZone, now, feeds, last, nextAt, due, nextSide, feeding, anchor, count, feedsToday, withTopups, cheering, canUndo, canFix: true, frac, hero, clock, span, today, wa: "https://wa.me/?text=" + encodeURIComponent(msg) };
 };
 
 // The moon ring: fills in gold as the time to the next feed runs out. Inside: time since the feed started.
@@ -112,12 +118,8 @@ const fixBtn = size => round("pencil-simple", "Fix times, undo or reset", "fix",
 const closeBtn = size => Button({ action: "close" }, Icon("check", { label: "Close", font: 17, weight: "bold", color: S.ground, width: size, height: size, background: INK, cornerRadius: size / 2 }));
 const undoBtn = (i, size) => round("arrow-bend-up-left", "Undo", "undo", size, !i.canUndo);
 const historyBtn = size => round("clock-counter-clockwise", "Feed history", "history", size, false);
-// The fix view's own row: take back the last change, clear the log, history, close.
-// Keep Undo and Reset in separate slots even when the undo window expires.
-// Small puts History beside the title so three full-size buttons fit below.
-const tools = (i, size, compact = false) => HStack({ spacing: compact ? 4 : 8, maxWidth: "infinity" },
-  compact ? HStack({ width: size }, undoBtn(i, size)) : undoBtn(i, size),
-  resetBtn(i, size), compact ? null : historyBtn(size), Spacer({ minLength: 0 }), closeBtn(size));
+// Small's fix row: take back the last change, clear the log, close. Undo and Reset keep separate slots even when the undo window expires.
+const tools = (i, size) => HStack({ spacing: 4, maxWidth: "infinity" }, HStack({ width: size }, undoBtn(i, size)), resetBtn(i, size), Spacer({ minLength: 0 }), closeBtn(size));
 
 // Between feeds: a side starts a feed, the next side filled. While feeding: "Done" ends it.
 const buttons = (i, h, wide, fixOn) => HStack({ spacing: 8, maxWidth: "infinity" },
@@ -130,7 +132,7 @@ const STEP_LABELS = { "at:-5": "Start 5 minutes earlier", "at:-1": "Start 1 minu
   "end:-5": "End 5 minutes earlier", "end:-1": "End 1 minute earlier", "end:1": "End 1 minute later", "end:5": "End 5 minutes later" };
 const step = (field, by) => Button({ action: "nudge", args: { field, by }, label: STEP_LABELS[field + ":" + by] },
   t((by < 0 ? "−" : "+") + Math.abs(by), 15, "semibold", { width: 40, height: 32, textAlign: "center", monospacedDigit: true, background: SOFT, clip: "capsule" }));
-const stepper = (i, field, wide) => { const by = wide ? [-5, -1, 1, 5] : [-5, 1]; return HStack({ spacing: 6, height: 32, maxWidth: "infinity" },
+const stepper = (i, field) => { const by = [-5, -1, 1, 5]; return HStack({ spacing: 5, height: 32, maxWidth: "infinity" },
   by.filter(b => b < 0).map(b => step(field, b)),
   t(i.clock(i.last[field]), 20, "bold", { maxWidth: "infinity", textAlign: "center", monospacedDigit: true, contentTransition: "numericText" }),
   by.filter(b => b > 0).map(b => step(field, b))); };
@@ -146,40 +148,48 @@ const promptView = (base, i) => VStack({ ...base, spacing: 2 },
   choice(i, "topup", "Top-up · " + i.hero, true),
   choice(i, "regular", "Regular · " + i.clock(i.last.at + INTERVAL)));
 
-// The fix view: move the start or the end of the last feed, or take back the last change.
-// Medium shows one time: the start while feeding, then the end, with a button to switch to the start. The large sizes show both.
-const fixView = (i, wide, field) => { const f = i.last, fields = !f ? [] : f.end == null ? ["at"] : wide ? ["at", "end"] : [field === "at" ? "at" : "end"];
-  const swap = !wide && f?.end != null ? quiet(field === "at" ? "Fix end" : "Fix start", "swap", { field: field === "at" ? "end" : "at" }, { height: 32, font: 14, width: 82, padding: { horizontal: 4 } }) : null;
+// The fix view: move the start or the end of the last feed, or take back the last change. Reset stands apart from Undo and Close.
+const fixView = i => { const f = i.last, fields = !f ? [] : f.end == null ? ["at"] : ["at", "end"];
   return VStack({ align: "leading", spacing: 0, ...FULL },
-    fields.length ? VStack({ align: "leading", spacing: 4, maxWidth: "infinity" }, fields.map(k => VStack({ align: "leading", spacing: 4, maxWidth: "infinity" }, second(k === "at" ? "Started" : "Ended", 15), stepper(i, k, wide))))
+    fields.length ? VStack({ align: "leading", spacing: 4, maxWidth: "infinity" }, fields.map(k => VStack({ align: "leading", spacing: 4, maxWidth: "infinity" }, second(k === "at" ? "Started" : "Ended", 15), stepper(i, k))))
       : second("Last change", 15),
-    Spacer({ minLength: 2 }), wide ? null : HStack({ spacing: 8, maxWidth: "infinity" }, swap, changeKind(i, true)), Spacer({ minLength: 2 }),
-    wide ? HStack({ spacing: 8, maxWidth: "infinity" },
-      Button({ action: "undo", hidden: !i.canUndo }, pill("Undo", INK, { height: 32, padding: { horizontal: 12 }, background: SOFT, fixedSize: true })),
-      changeKind(i, true) ?? Spacer({ minLength: 0 }), historyBtn(32),
-      main("OK", "close", {}, { icon: "check", height: 32, padding: { horizontal: 14 } })) : tools(i, 32)); };
+    Spacer({ minLength: 4 }),
+    HStack({ spacing: 8, maxWidth: "infinity" }, resetBtn(i, 32), historyBtn(32), undoBtn(i, 32), changeKind(i, true) ?? Spacer({ minLength: 0 }),
+      main("OK", "close", {}, { icon: "check", height: 32, padding: { horizontal: 14 } }))); };
+// Medium gives the fix view its whole width: one line for each time, then the tools.
+const mediumFix = i => { const f = i.last, fields = !f ? [] : f.end == null ? ["at"] : ["at", "end"], kind = changeKind(i, true);
+  return VStack({ align: "leading", spacing: 8, ...FULL },
+    fields.length ? fields.map(k => HStack({ spacing: 5, height: 32, maxWidth: "infinity" }, second(k === "at" ? "Start" : "End", 15, { width: 40, frameAlign: "leading" }), stepper(i, k)))
+      : second("Last change", 15),
+    Spacer({ minLength: 0 }),
+    HStack({ spacing: 8, maxWidth: "infinity" }, resetBtn(i, 32), historyBtn(32), undoBtn(i, 32), kind ? HStack({ width: 104 }, kind) : null, Spacer({ minLength: 0 }), closeBtn(32))); };
 
 const statusLine = (i, small) => HStack({ spacing: 3, ...LEFT },
   i.cheering ? Icon(icons[i.count - 8], { font: 14, color: GOLD, label: cheers[i.count - 8], effect: { value: i.count } }) : null,
-  t(i.cheering && !small ? i.count + " · " + cheers[i.count - 8] : small ? i.feedsToday : i.compact, 14, "semibold",
-    { color: i.cheering ? GOLD : S.gray, minScale: 0.7, padding: { trailing: small ? 0 : 28 } }));
-const head = (i, heroFont, wide) => VStack({ align: "leading", spacing: wide ? 2 : 0, ...LEFT },
-  i.byTap ? refreshBtn(i) : !wide || i.cheering ? statusLine(i, wide) : second(i.feeding ? "Feeding now" : i.due ? "Feed due" : "Next feed", 15),
-  t(i.feeding ? SIDE[i.last.side] + (wide ? " side" : "") : i.hero, heroFont, "bold", { color: i.due && !i.feeding ? GOLD : INK, accentable: true, contentTransition: "numericText", minScale: 0.8 }),
-  t(i.feeding ? (wide ? "From " + i.clock(i.last.at) + " · next " + i.clock(i.nextAt) : "Feeding · " + i.clock(i.last.at)) : i.last ? "Next · " + SIDE[i.nextSide] : "No feeds yet", 15, "semibold", { color: i.feeding ? S.gray : GOLD, minScale: 0.85, padding: { top: 4 } }),
-  wide && heroFont > 28 ? second(!i.last ? "Every 3 hours" : i.feeding ? "Started " + i.clock(i.last.at) : "Last: " + i.span(i.last), 15, { minScale: 0.85, padding: { top: 6 } }) : null);
+  t(i.cheering && !small ? i.count + " · " + cheers[i.count - 8] : small ? i.feedsToday : i.withTopups, 14, "semibold",
+    { color: i.cheering ? GOLD : S.gray, minScale: 0.7, padding: { trailing: i.feeding && !small ? 28 : 0 } }));
+// What is next, then when: the side stands over the time, so the time needs no label of its own.
+const nextLine = (i, font) => t(i.last ? "Next · " + SIDE[i.nextSide] : "No feeds yet", font, "semibold", { color: GOLD, minScale: 0.85 });
+const heroTime = (i, font) => t(i.hero, font, "bold", { color: i.due ? GOLD : INK, accentable: true, contentTransition: "numericText", minScale: 0.8 });
+const head = (i, wide) => VStack({ align: "leading", spacing: wide ? 2 : 0, ...LEFT },
+  i.feeding ? [i.byTap ? refreshBtn(i) : wide ? second("Feeding now", 15) : statusLine(i, false),
+    t(SIDE[i.last.side] + (wide ? " side" : ""), 34, "bold", { color: INK, accentable: true, contentTransition: "numericText", minScale: 0.8 }),
+    t(wide ? "From " + i.clock(i.last.at) + " · next " + i.clock(i.nextAt) : "Feeding · " + i.clock(i.last.at), 15, "semibold", { color: S.gray, minScale: 0.85, padding: { top: 4 } })]
+    : i.byTap ? [refreshBtn(i), heroTime(i, 34), nextLine(i, 15)]
+    : [nextLine(i, wide ? 17 : 15), heroTime(i, 34), !wide || i.cheering ? statusLine(i, false) : null]);
 
 const rowsList = (ctx, i, avail) => {
   if (!i.feeds.length) return VStack({ spacing: 8, ...FULL }, Icon("moon-stars", { font: 28, style: "duotone", color: INK, fill: GOLD }), second("Every 3 hours, sides alternate", 15, { textAlign: "center" }));
   const n = Math.max(1, Math.min(12, Math.floor((avail - 32) / 32))), h = (avail - 32) / n;
   const list = [...i.feeds].reverse().slice(0, 20);
+  // The header counts today, so feeds from before midnight step back.
+  const old = f => dayOf(f.at, TZ) < i.today;
   const row = f => HStack({ spacing: 8, height: h, maxWidth: "infinity" },
-    t(i.span(f), 15, "semibold", { width: 118, frameAlign: "leading", monospacedDigit: true }),
+    t(i.span(f), 15, old(f) ? "regular" : "semibold", { color: old(f) ? S.muted : INK, width: 118, frameAlign: "leading", monospacedDigit: true }),
     second(SIDE[f.side] + (f.kind === "topup" ? " · Top-up" : f.kind === "pending" ? " · ?" : ""), 14, { ...LEFT, minScale: 0.75 }),
     t(f.end != null ? dur(f.end - f.at) : "", 13, "regular", { color: S.muted, fixedSize: true }));
   return List({ id: "feeds", spacing: 0 },
-    Header({ height: 32, spacing: 8 }, t(i.header, 15, "semibold", { ...LEFT, minScale: 0.75 }),
-      Button({ action: "reset", hidden: !i.feeds.length }, pill("Reset", INK, { height: 32, padding: { horizontal: 12 }, background: SOFT, fixedSize: true }))),
+    Header({ height: 32, spacing: 8 }, t(i.withTopups, 15, "semibold", { ...LEFT, minScale: 0.75 })),
     list.map(row));
 };
 
@@ -189,7 +199,7 @@ const week = (ctx, i) => {
   return VStack({ align: "leading", spacing: 8, maxWidth: "infinity" }, second("Feeds per day", 15),
     HStack({ spacing: 0, maxWidth: "infinity" }, days.map((d, k) => VStack({ spacing: 4, maxWidth: "infinity" },
       t(String(counts[k]), 13, "semibold", { color: counts[k] ? INK : S.muted }),
-      ZStack({ align: "bottom", width: bw, height: bh }, Capsule({ fill: counts[k] ? GOLD : { color: INK, opacity: 0.25 }, width: bw, height: Math.max(bw, counts[k] / max * bh) })),
+      ZStack({ align: "bottom", width: bw, height: bh, frameAlign: "bottom" }, Capsule({ fill: counts[k] ? GOLD : { color: INK, opacity: 0.25 }, width: bw, height: Math.max(bw, counts[k] / max * bh) })),
       t(sayDay(d, { weekday: "narrow" }), 13, "regular", { color: k === 6 ? INK : S.muted })))));
 };
 
@@ -275,8 +285,6 @@ widget = {
     nudge(ctx, a) { return run(ctx, "nudge_feed", { field: a.field, by: a.by }); },
     // Opens the fix view with the newest log, so a fix never lands on an old feed.
     fix(ctx) { ctx.state.fix = { fam: ctx.family, until: ctx.now + FIX_OPEN }; ctx.isTap = true; return widget.load(ctx); },
-    // Medium only: the start and the end take turns in the fix view.
-    swap(ctx, a) { ctx.state.fix = { fam: ctx.family, field: a.field, until: ctx.now + FIX_OPEN }; },
     close(ctx) { ctx.state.fix = ctx.state.armed = ctx.state.archive = null; },
     reset(ctx) { return run(ctx, "reset_log"); },
     undo(ctx) { return run(ctx, "undo_feed"); },
@@ -299,7 +307,7 @@ widget = {
       else if (a.newer) return run(ctx, "read_history", { after: a.sessions[0].at });
     },
   },
-  leftOut: { small: ["nudge", "refresh", "swap"], large: ["swap"], extraLarge: ["swap"] },
+  leftOut: { small: ["nudge", "refresh"] },
   timeline(ctx) {
     const s = ctx.state, feeds = s.feeds ?? [], last = anchorOf(feeds) ?? feeds.at(-1), out = [];
     if (s.armed?.until > ctx.now) out.push({ at: s.armed.until, state: { armed: null } });
@@ -327,7 +335,7 @@ widget = {
   },
   relevantNow(ctx) { const i = info(ctx); return i.feeding || (!!i.last && ctx.now >= i.nextAt - 15 * MIN && ctx.now <= i.nextAt + 3600000); },
   render(ctx) {
-    const i = info(ctx), f = ctx.family, W = ctx.width, H = ctx.height, base = { ...root, containerBackground: sky(ctx), design: "rounded", align: "leading", spacing: 0 };
+    const i = info(ctx), f = ctx.family, W = ctx.width, H = ctx.height, ground = dress(i, ctx), base = { ...root, containerBackground: ground, design: "rounded", align: "leading", spacing: 0 };
     const { armed, archive, byTap, loadedAt } = ctx.state;
     if (armed?.until > ctx.now) return VStack({ ...base, spacing: 4 },
       t(labels[armed.tool] + "?", 16, "bold"), Spacer({ minLength: 0 }),
@@ -344,28 +352,26 @@ widget = {
       if (fixOn) return VStack(base,
         HStack({ spacing: 4, maxWidth: "infinity" }, second("Last feed", 15), Spacer({ minLength: 0 }), historyBtn(32)),
         t(i.last ? i.span(i.last) : "—", 17, "bold", { monospacedDigit: true, minScale: 0.8 }),
-        changeKind(i) ?? second(i.last ? SIDE[i.last.side] + " side" : "The log is empty", 15, { minScale: 0.85 }), Spacer({ minLength: 0 }), tools(i, 36, true));
+        changeKind(i) ?? second(i.last ? SIDE[i.last.side] + " side" : "The log is empty", 15, { minScale: 0.85 }), Spacer({ minLength: 0 }), tools(i, 36));
       return i.feeding
         ? VStack(base, second("Feeding · " + SIDE[i.last.side], 15),
           Text({ date: i.anchor.at, style: "timer" }, { font: 28, weight: "bold", monospacedDigit: true, color: INK, lineLimit: 1, minScale: 0.8, accentable: true }),
           i.byTap ? refreshBtn(i) : second("Next " + i.clock(i.nextAt), 15, { minScale: 0.85 }), Spacer({ minLength: 0 }),
           row(main("Done", "end", {}, { height: 36, maxWidth: "infinity", padding: { horizontal: 8 } })))
-        : VStack(base, i.byTap ? refreshBtn(i) : statusLine(i, true),
-          t(i.hero, 28, "bold", { color: i.due ? GOLD : INK, accentable: true, contentTransition: "numericText", minScale: 0.8 }),
-          t(i.last ? "Next · " + SIDE[i.nextSide] : "No feeds yet", 15, "semibold", { color: GOLD, minScale: 0.85 }), Spacer({ minLength: 0 }),
+        : VStack(base, i.byTap ? [refreshBtn(i), heroTime(i, 28), nextLine(i, 15)] : [nextLine(i, 15), heroTime(i, 28), statusLine(i, true)], Spacer({ minLength: 0 }),
           row(main(SIDE[i.nextSide], "feed", { side: i.nextSide }, { height: 36, maxWidth: "infinity", padding: { horizontal: 8 } }))); }
-    // Medium: the ring is the picture. Beside it only the time, the side and one row of controls; fixes open in place.
-    if (f === "medium") return HStack({ ...base, ...slide, spacing: 16 }, ring(H - 40, 10, i, 17, ctx),
-      VStack({ spacing: 0, ...FULL, id: fixOn ? "fix" : "main", transition: "opacity", animation: { curve: "snappy", value: fixOn ? 1 : 0 } }, fixOn ? fixView(i, false, fix.field)
-        : ZStack({ align: "topTrailing", ...FULL }, VStack({ align: "leading", spacing: 0, ...FULL }, head(i, 34, false), Spacer({ minLength: 4 }), buttons(i, 32, false, false)), wifeLink(i, 32, false))));
-    const top = (d, heroFont) => HStack({ spacing: 16, height: d, maxWidth: "infinity" }, ring(d, d < 110 ? 8 : 10, i, d < 110 ? 17 : 20, ctx), head(i, heroFont, true));
+    // Medium: the ring is the picture. Beside it only the time, the side and one row of controls. The fix view takes the whole card.
+    if (f === "medium") return VStack({ ...base, ...slide }, HStack({ spacing: 16, ...FULL, id: fixOn ? "fix" : "main", transition: "opacity", animation: { curve: "snappy", value: fixOn ? 1 : 0 } },
+      fixOn ? mediumFix(i) : [ring(H - 40, 10, i, 17, ctx),
+        ZStack({ align: "topTrailing", ...FULL }, VStack({ align: "leading", spacing: 0, ...FULL }, head(i, false), Spacer({ minLength: 4 }), buttons(i, 32, false, false)), wifeLink(i, 32, false))]));
+    const top = d => HStack({ spacing: 16, height: d, maxWidth: "infinity" }, ring(d, d < 110 ? 8 : 10, i, d < 110 ? 17 : 20, ctx), head(i, true));
     const body = avail => rowsList(ctx, i, avail);
-    if (fixOn) return VStack(base, top(96, 28), Spacer({ minLength: 4 }), fixView(i, true));
+    if (fixOn) return VStack(base, top(96), Spacer({ minLength: 4 }), fixView(i));
     if (f === "extraWide") { const cw = (W - 40 - 32) / 2; return HStack({ ...base, spacing: 32, align: "top" },
-      VStack({ spacing: 0, width: cw, maxHeight: "infinity" }, top(124, 34), Spacer({ minLength: 12 }), week(ctx, i), Spacer({ minLength: 12 }), buttons(i, 40, true, fixOn)),
+      VStack({ spacing: 0, width: cw, maxHeight: "infinity" }, top(124), Spacer({ minLength: 12 }), week(ctx, i), Spacer({ minLength: 12 }), buttons(i, 40, true, fixOn)),
       VStack({ spacing: 0, width: cw, maxHeight: "infinity" }, body(H - 40))); }
-    const xl = f === "extraLarge", T = xl ? 124 : 96, gap = xl ? 16 : 8, used = T + gap + 40 + gap + (xl ? 104 + 16 : 0);
-    return VStack({ ...base, spacing: 0 }, top(T, xl ? 34 : 28), Spacer({ minLength: gap }), buttons(i, 40, true, fixOn), Spacer({ minLength: gap }),
+    const xl = f === "extraLarge", T = xl ? 124 : 96, gap = xl ? 16 : 8, used = T + gap + 44 + gap + (xl ? 104 + 16 : 0);
+    return VStack({ ...base, spacing: 0 }, top(T), Spacer({ minLength: gap }), buttons(i, 44, true, fixOn), Spacer({ minLength: gap }),
       xl ? week(ctx, i) : null, xl ? Spacer({ minLength: 16 }) : null, body(H - 40 - used));
   },
   extraWide: ctx => widget.render(ctx),
