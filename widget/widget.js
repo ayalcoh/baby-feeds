@@ -111,7 +111,7 @@ const wifeLink = (i, size, soft) => Link(i.wa, Icon("chat", { label: "Message my
 
 const round = (icon, label, action, size, hidden, args) => Button({ action, args, hidden },
   Icon(icon, { label, font: 17, color: INK, width: size, height: size, background: SOFT, cornerRadius: size / 2 }));
-// Clears the log. Undo brings it back for 15 minutes.
+// Asks first (see askReset in render). Undo brings a cleared log back for 15 minutes, until the next change.
 const resetBtn = (i, size) => round("trash", "Reset log", "reset", size, !i.feeds.length);
 // Opens the fix view: time fixes, undo and reset live there, so the main view stays quiet.
 const fixBtn = size => round("pencil-simple", "Fix times, undo or reset", "fix", size, false);
@@ -277,11 +277,11 @@ const archiveView = (base, i, a) => {
 
 widget = {
   layout: 2,
-  initialState: { feeds: [], undoUntil: 0, fix: null, armed: null, archive: null },
+  initialState: { feeds: [], undoUntil: 0, fix: null, armed: null, archive: null, askReset: 0 },
   // The shortest wait that iOS allows. iOS still picks the real moment, so the ring tap is the sure way.
   refreshMinutes: 5,
   async load(ctx) {
-    if (ctx.state.armed?.until > ctx.now) return;
+    if (ctx.state.armed?.until > ctx.now || ctx.state.askReset > ctx.now) return;
     const r = await read(ctx, "read_feeds", {});
     if (r) adopt(ctx, r.data);
   },
@@ -301,8 +301,14 @@ widget = {
     nudge(ctx, a) { return run(ctx, "nudge_feed", { field: a.field, by: a.by }); },
     // Opens the fix view with the newest log, so a fix never lands on an old feed.
     fix(ctx) { ctx.state.fix = { fam: ctx.family, until: ctx.now + FIX_OPEN }; ctx.isTap = true; return widget.load(ctx); },
-    close(ctx) { ctx.state.fix = ctx.state.armed = ctx.state.archive = null; },
-    reset(ctx) { return run(ctx, "reset_log"); },
+    close(ctx) { ctx.state.fix = ctx.state.armed = ctx.state.archive = null; ctx.state.askReset = 0; },
+    // The first tap only asks, and changes nothing. The question goes away by itself after 20 seconds.
+    reset(ctx) { ctx.state.askReset = ctx.now + 20000; },
+    clear(ctx) {
+      const open = ctx.state.askReset > ctx.now;
+      ctx.state.askReset = 0;
+      if (open) return run(ctx, "reset_log");
+    },
     undo(ctx) { return run(ctx, "undo_feed"); },
     confirm(ctx) {
       const a = ctx.state.armed;
@@ -329,6 +335,7 @@ widget = {
   timeline(ctx) {
     const s = ctx.state, feeds = s.feeds ?? [], last = anchorOf(feeds) ?? feeds.at(-1), out = [];
     if (s.armed?.until > ctx.now) out.push({ at: s.armed.until, state: { armed: null } });
+    if (s.askReset > ctx.now) out.push({ at: s.askReset, state: { askReset: 0 } });
     if (s.archive?.until > ctx.now) out.push({ at: s.archive.until, state: { archive: null } });
     if (s.tapUntil > ctx.now) out.push({ at: s.tapUntil, state: { tapUntil: 0 } });
     // Tomorrow noon-ish always falls on the next Israeli day, even across a 23/25-hour day.
@@ -354,7 +361,11 @@ widget = {
   relevantNow(ctx) { const i = info(ctx); return i.feeding || (!!i.last && ctx.now >= i.nextAt - 15 * MIN && ctx.now <= i.nextAt + 3600000); },
   render(ctx) {
     const i = info(ctx), f = ctx.family, W = ctx.width, H = ctx.height, ground = dress(i, ctx), base = { ...root, containerBackground: ground, design: "rounded", align: "leading", spacing: 0 };
-    const { armed, archive, byTap, loadedAt } = ctx.state;
+    const { armed, archive, byTap, loadedAt, askReset } = ctx.state;
+    // "Keep" is the strong button and stands at the bottom, where the trash button was, so a double tap on the trash keeps the log.
+    if (askReset > ctx.now) return VStack({ ...base, spacing: 4 },
+      t("Clear log?", 16, "bold"), second("On both phones", 14), Spacer({ minLength: 0 }),
+      quiet("Clear all", "clear", {}), main("Keep", "close", {}, { height: 32 }));
     if (armed?.until > ctx.now) return VStack({ ...base, spacing: 4 },
       t(labels[armed.tool] + "?", 16, "bold"), Spacer({ minLength: 0 }),
       main("Tap again", "confirm", {}, { height: 32 }), quiet("Cancel", "close", {}));

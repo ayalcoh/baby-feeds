@@ -11,7 +11,7 @@ Each session records side, start and end.
 
 1. Tap the side (**Left** / **Right**) when the feed starts. The start time is stamped.
 2. While feeding, the widget shows **Done**. Tap it when the feed ends. The end time is stamped.
-3. Tapped late? The pencil opens the fix view: **−5** moves the time 5 minutes earlier, **+1** moves it 1 minute later. Medium and larger show the start and the end together, with −5, −1, +1 and +5. Undo and reset log are in the same view, and reset is nowhere else.
+3. Tapped late? The pencil opens the fix view: **−5** moves the time 5 minutes earlier, **+1** moves it 1 minute later. Medium and larger show the start and the end together, with −5, −1, +1 and +5. Undo and reset log are in the same view, and reset is nowhere else. Reset asks first: **Keep** leaves the log as it is, **Clear all** clears it for both phones.
 
 A feed that was never ended stops counting as "in progress" 3 hours after its start. Undo takes back the last change for 15 minutes.
 

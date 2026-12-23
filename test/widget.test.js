@@ -199,6 +199,7 @@ test("small fix view keeps Undo and Reset separate across expiry and legacy stat
   assert.equal(undo.hidden, true);
   assert.equal(reset.hidden, false);
   await tap("reset");
+  await tap("clear");
   assert.equal(controls()[1].hidden, true);
   await tap("undo");
   assert.equal(ctx.state.feeds.length, 1);
@@ -238,6 +239,7 @@ test("confirmation never clears the displayed log before a second tap and expire
     return call(name, input);
   };
   await tap("reset");
+  await tap("clear");
   assert.match(JSON.stringify(w.render(ctx)), /Tap again/);
   assert.equal(ctx.state.feeds.length, 1);
   assert.ok(w.timeline(ctx).some(e => e.at === now + 20000 && e.state.armed === null));
@@ -246,6 +248,7 @@ test("confirmation never clears the displayed log before a second tap and expire
   assert.equal(calls.length, 1);
   assert.equal(log.feeds.length, 1);
   await tap("reset");
+  await tap("clear");
   await tap("confirm");
   assert.deepEqual(calls[1], calls[2]);
   assert.equal(ctx.state.feeds.length, 0);
@@ -554,4 +557,37 @@ test("the history list pages through every session with none skipped or repeated
     await tap("newer"); // nothing newer
     assert.deepEqual(page(), pages[0]);
   }
+});
+
+test("reset asks first on every size, keeps the log by default, and expires after 20 seconds", async () => {
+  const log = parse({ feeds: [feed(-60)] });
+  const { w, ctx, runtime, call, tap } = phone(log);
+  await w.load(ctx);
+  const calls = [];
+  runtime.handle = (tool, input) => { calls.push(tool); return call(tool, input); };
+  for (const family of ["small", "medium", "large", "extraLarge", "extraWide"]) {
+    ctx.family = family;
+    await tap("fix");
+    calls.length = 0;
+    await tap("reset");
+    await tap("reset"); // a double tap on the trash
+    const tree = JSON.stringify(w.render(ctx));
+    assert.match(tree, /Clear log\?/);
+    assert.ok(tree.indexOf('"action":"clear"') < tree.indexOf('"action":"close"')); // Keep is at the bottom
+    await w.load(ctx);
+    assert.deepEqual(calls, []);
+    await tap("close");
+    assert.doesNotMatch(JSON.stringify(w.render(ctx)), /Clear all/);
+  }
+  await tap("reset");
+  assert.ok(w.timeline(ctx).some(e => e.at === ctx.now + 20000 && e.state.askReset === 0));
+  ctx.now += 20000;
+  await tap("clear");
+  assert.deepEqual(calls, []);
+  assert.equal(log.feeds.length, 1);
+  await tap("reset");
+  await tap("clear");
+  assert.deepEqual(calls, ["reset_log"]);
+  assert.equal(log.feeds.length, 0);
+  assert.equal(log.history.length, 1);
 });
