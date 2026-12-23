@@ -59,7 +59,7 @@ test("two authenticated MCP clients share the log, annotations, history and inde
   const a = await connect(env.FEED_KEY_A), b = await connect(env.FEED_KEY_B);
   const { tools } = await a();
   const manifest = JSON.parse(readFileSync("widget/widget.json", "utf8"));
-  assert.deepEqual(tools.map(t => t.name).sort(), manifest.connector.tools.slice().sort());
+  assert.deepEqual(tools.map(t => t.name).sort(), [...manifest.connector.tools, "restore_log"].sort()); // restore_log is for Claude chats, not the widget
   assert.deepEqual(tools.filter(t => t.annotations.readOnlyHint).map(t => t.name), ["read_feeds", "read_history"]);
   assert.deepEqual(tools.filter(t => t.annotations.destructiveHint).map(t => t.name), ["reset_log"]);
   assert.equal((await a("log_feed", { side: "Z" })).isError, true);

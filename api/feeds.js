@@ -8,6 +8,7 @@
 // POST /api/feeds?h=<id>&op=side&side=L|R           -> sets the side of the last feed
 // POST /api/feeds?h=<id>&op=undo                    -> takes back the last change (15 min window)
 // POST /api/feeds?h=<id>&op=reset                   -> clears the log (undo brings it back for 15 min); the feeds stay in history
+// POST /api/feeds?h=<id>&op=restore                 -> brings feeds from history back into the log, next to any logged since (last KEEP; undo works)
 // Feeds past the last KEEP and feeds cleared by reset move to `history`, shown by /api/history. Nothing is deleted.
 // A feed: at = start, end = end (missing while feeding or if never set), t = when it was logged.
 import { createStorage } from "../lib/storage.js";
@@ -140,6 +141,9 @@ export function apply(d, q, now) {
     case "undo": {
       const had = !!d.prev;
       if (d.prev && now - d.prevAt < UNDO_MS) {
+        // Undoing a restore puts the feeds it brought back into history again, so they are never lost.
+        const kept = new Set(d.prev.map(f => f.at));
+        if (d.prevOp === "restore") d.history = [...d.history, ...feeds.filter(f => !kept.has(f.at))];
         d.feeds = d.prev;
         const back = new Set(d.feeds.map(f => f.at)); // feeds the undone change had moved to history come back out of it
         d.history = d.history.filter(f => !back.has(f.at));
@@ -151,6 +155,14 @@ export function apply(d, q, now) {
     case "reset":
       if (feeds.length) { d.history = [...d.history, ...feeds]; d.feeds = []; }
       break;
+    case "restore": {
+      const byAt = new Map([...d.history, ...feeds].map(f => [f.at, f])); // the live copy of a feed wins
+      const all = [...byAt.values()].sort((a, b) => a.at - b.at);
+      if (Math.min(all.length, KEEP) <= feeds.length) break; // nothing to bring back
+      d.history = all.slice(0, -KEEP);
+      d.feeds = all.slice(-KEEP);
+      break;
+    }
     default:
       return "bad";
   }

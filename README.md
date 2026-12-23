@@ -87,6 +87,7 @@ Calls to the two legacy endpoints need `?h=<household ID>`. A wrong ID returns 4
 | `POST /api/feeds?h=…&op=side&side=L\|R` | sets the side of the last feed |
 | `POST /api/feeds?h=…&op=undo` | takes back the last change, within 15 min |
 | `POST /api/feeds?h=…&op=reset` | clears the log (undo brings it back within 15 min) |
+| `POST /api/feeds?h=…&op=restore` | brings feeds from history back into the log, keeping any logged since (up to 200; undo works). Also the connector's `restore_log`; the widget has no button for it |
 
 A feed: `at` = start, `end` = end (missing while feeding or if never set), `t` = when it was logged. Optional `kind` is `pending`, `regular` (default), or `topup`. Optional `chosen` marks a type that a parent picked. Optional `celebration` records the count and server time. Times are always the server's clock: the widget sends "M minutes ago", never a time of its own. `clearedAt` is kept for widgets from before `undoUntil`.
 
