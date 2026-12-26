@@ -45,9 +45,9 @@ const skyChanges = ctx => { const out = [], start = Math.ceil(ctx.now / 3600000)
   for (let k = 0; k <= 24; k++) { const at = start + k * 3600000 + 1000; if (skyOf(hourOf(at, ctx.timeZone)) !== skyOf(hourOf(at - 3600000, ctx.timeZone))) out.push({ at, state: {} }); }
   return out; };
 // The icon says the state: milk while feeding, a bell when a feed is due, else the moon or the sun.
-const mood = (i, ctx) => i.feeding ? "drop" : i.due ? "bell-ringing" : skyOf(hourOf(ctx.now, ctx.timeZone)) === "day" ? "sun" : "moon";
+const mood = (i, ctx) => i.paused ? "pause" : i.feeding ? "drop" : i.due ? "bell-ringing" : skyOf(hourOf(ctx.now, ctx.timeZone)) === "day" ? "sun" : "moon";
 // Changes whenever a feed starts, ends or is undone, so the icon bounces once.
-const beat = i => i.feeds.length + ":" + (i.last?.end ?? 0) + ":" + (i.due ? 1 : 0);
+const beat = i => i.feeds.length + ":" + (i.last?.end ?? 0) + ":" + (i.paused ? 1 : 0) + ":" + (i.due ? 1 : 0);
 const SIDE = { L: "Left", R: "Right" };
 // The message to send stays in Hebrew.
 const SIDE_HE = { L: "שמאל", R: "ימין" };
@@ -57,6 +57,10 @@ const durHe = ms => { const m = Math.max(0, Math.round(ms / MIN)), h = Math.floo
 
 // Keep these rules identical on the server and in the standalone widget.
 const regular = f => f.kind !== "topup" && f.kind !== "pending";
+// Feeding time leaves the pauses out. `pauses`: [from, to] pairs; `pausedAt`: a pause that still runs.
+const pausedMs = (f, until) => [...(f.pauses ?? []), ...(f.pausedAt ? [[f.pausedAt, until]] : [])]
+  .reduce((sum, [from, to]) => sum + Math.max(0, Math.min(to, until) - Math.max(from, f.at)), 0);
+const activeMs = (f, until = f.end) => Math.max(0, until - f.at - pausedMs(f, until));
 const anchorOf = feeds => [...feeds].reverse().find(regular);
 // "Today" runs midnight to midnight in the family's time zone. The server runs in UTC, so the zone is fixed here, not taken from a phone.
 const TZ = "Asia/Jerusalem";
@@ -73,7 +77,10 @@ const info = ctx => {
   const clock = ms => formatOf(EN, { hour: ctx.units?.hours === 12 ? "numeric" : "2-digit", minute: "2-digit", hourCycle: ctx.units?.hours === 12 ? "h12" : "h23", timeZone: ctx.timeZone }).formatToParts(new Date(ms)).filter(p => p.type !== "dayPeriod").map(p => p.value).join("").trim();
   const span = f => clock(f.at) + (f.end != null ? "–" + clock(f.end) : "");
   const feeding = !!last && last.end == null && now - last.at < INTERVAL;
+  const paused = feeding && !!last.pausedAt;
   const anchor = anchorOf(feeds) ?? last;
+  // While feeding the timer shows feeding time: it starts later by the length of the pauses, and stands still in one.
+  const timerFrom = feeding ? last.at + pausedMs(last, now) : anchor?.at;
   const nextAt = anchor ? anchor.at + INTERVAL : null, due = !!anchor && now >= nextAt;
   const sessions = sinceMidnight(feeds, now), count = sessions.filter(regular).length;
   const topups = sessions.filter(f => f.kind === "topup").length;
@@ -90,11 +97,16 @@ const info = ctx => {
   const hero = !last ? "—" : due ? "Now" : clock(nextAt);
   const next = "הבאה: " + (due ? "עכשיו" : clock(nextAt)) + ", צד " + SIDE_HE[nextSide];
   const msg = !last ? "🍼 עוד לא נרשמו הנקות"
-    : feeding ? "🍼 מניקה עכשיו: צד " + SIDE_HE[last.side] + ", מ-" + clock(last.at) + "\n" + next
-    : "🍼 עדכון הנקה\nאחרונה: " + (last.kind === "topup" ? "השלמה, " : "") + "צד " + SIDE_HE[last.side] + ", " + span(last) + (last.end != null ? " (" + durHe(last.end - last.at) + ")" : "") + "\n" + next;
+    : feeding ? (paused ? "🍼 הפסקה בהנקה: צד " : "🍼 מניקה עכשיו: צד ") + SIDE_HE[last.side] + ", מ-" + clock(last.at) + "\n" + next
+    : "🍼 עדכון הנקה\nאחרונה: " + (last.kind === "topup" ? "השלמה, " : "") + "צד " + SIDE_HE[last.side] + ", " + span(last) + (last.end != null ? " (" + durHe(activeMs(last)) + ")" : "") + "\n" + next;
   const age = s.loadedAt ? "↻ " + Math.max(0, Math.floor((now - s.loadedAt) / MIN)) + "m ago" : "Load";
-  return { age, byTap: s.byTap, retry: s.tapUntil > now, zone: ctx.timeZone, now, feeds, last, nextAt, due, nextSide, feeding, anchor, count, feedsToday, withTopups, cheering, canUndo, canFix: true, frac, hero, clock, span, today, wa: "https://wa.me/?text=" + encodeURIComponent(msg) };
+  return { age, byTap: s.byTap, retry: s.tapUntil > now, zone: ctx.timeZone, now, feeds, last, nextAt, due, nextSide, feeding, paused, timerFrom, anchor, count, feedsToday, withTopups, cheering, canUndo, canFix: true, frac, hero, clock, span, today, wa: "https://wa.me/?text=" + encodeURIComponent(msg) };
 };
+
+// A live timer cannot stand still, so a pause shows the same time as plain text.
+const still = ms => { const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), two = n => String(n).padStart(2, "0"); return (h ? h + ":" + two(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ":" + two(s % 60); };
+const timer = (i, o) => { const look = { weight: "bold", monospacedDigit: true, color: INK, lineLimit: 1, minScale: 0.8, ...o };
+  return i.paused ? Text(still(activeMs(i.last, i.now)), { ...look, opacity: 0.7 }) : Text({ date: i.timerFrom, style: "timer" }, look); };
 
 // The moon ring: fills in gold as the time to the next feed runs out. Inside: time since the feed started.
 // A tap on the ring loads the shared log at once, so a change from the other phone shows without waiting for iOS.
@@ -102,9 +114,9 @@ const ring = (d, lw, i, font, ctx) => Button({ action: "refresh", label: "Refres
   Circle({ stroke: { color: INK, opacity: 0.18 }, lineWidth: lw }),
   Circle({ trim: [0, Math.max(0.01, i.frac)], stroke: GOLD, lineWidth: lw, lineCap: "round", rotation: -90, hidden: !i.last, animation: { curve: "smooth", duration: 0.9, value: i.frac } }),
   VStack({ spacing: 4 },
-    Icon(i.cheering ? icons[i.count - 8] : mood(i, ctx), { font: 26, style: "fill", color: GOLD, label: i.cheering ? cheers[i.count - 8] : i.feeding ? "Feeding" : i.due ? "Feed due" : "Since the feed started", effect: { value: i.cheering ? "cheer:" + i.count : beat(i) }, contentTransition: "interpolate" }),
+    Icon(i.cheering ? icons[i.count - 8] : mood(i, ctx), { font: 26, style: "fill", color: GOLD, label: i.cheering ? cheers[i.count - 8] : i.paused ? "Paused" : i.feeding ? "Feeding" : i.due ? "Feed due" : "Since the feed started", effect: { value: i.cheering ? "cheer:" + i.count : beat(i) }, contentTransition: "interpolate" }),
     !i.last ? t("—", font, "bold") : i.now - i.anchor.at >= 10 * 3600000 ? t("10+ h", font, "bold")
-      : Text({ date: i.anchor.at, style: "timer" }, { font, weight: "bold", monospacedDigit: true, color: INK, textAlign: "center", lineLimit: 1, minScale: 0.8, width: d - 2 * lw - 4 }))));
+      : timer(i, { font, textAlign: "center", width: d - 2 * lw - 4 }))));
 
 // Message: opens WhatsApp with the update, ready to send.
 const wifeLink = (i, size, soft) => Link(i.wa, Icon("chat", { label: "Message my wife", font: 17, color: INK, width: size, height: size, ...(soft ? { background: SOFT, cornerRadius: size / 2 } : {}) }));
@@ -121,9 +133,13 @@ const historyBtn = size => round("clock-counter-clockwise", "Feed history", "his
 // Small's fix row: take back the last change, clear the log, close. Undo and Reset keep separate slots even when the undo window expires.
 const tools = (i, size) => HStack({ spacing: 4, maxWidth: "infinity" }, HStack({ width: size }, undoBtn(i, size)), resetBtn(i, size), Spacer({ minLength: 0 }), closeBtn(size));
 
-// Between feeds: a side starts a feed, the next side filled. While feeding: "Done" ends it.
+// Pause and Resume share one place. In a pause Resume is the strong button, and Done stays where it was.
+const pauseBtn = (i, h, o = {}) => (i.paused ? main : quiet)(i.paused ? "Resume" : "Pause", i.paused ? "resume" : "pause", {}, { height: h, maxWidth: "infinity", padding: { horizontal: 8 }, ...o });
+const doneBtn = (i, h, o = {}) => (i.paused ? quiet : main)("Done", "end", {}, { height: h, maxWidth: "infinity", padding: { horizontal: 8 }, ...o });
+
+// Between feeds: a side starts a feed, the next side filled. While feeding: "Done" ends it, beside pause or resume.
 const buttons = (i, h, wide, fixOn) => HStack({ spacing: 8, maxWidth: "infinity" },
-  i.feeding ? main("Done", "end", {}, { icon: "check", height: h, maxWidth: "infinity" })
+  i.feeding ? (wide ? [doneBtn(i, h), pauseBtn(i, h)] : [doneBtn(i, h, { font: 13, padding: { horizontal: 4 } }), pauseBtn(i, h, { font: 13, width: 68, padding: { horizontal: 2 } })])
     : ["L", "R"].map(s => (s === i.nextSide ? main : quiet)(SIDE[s], "feed", { side: s }, { height: h, maxWidth: "infinity", padding: { horizontal: 8 } })),
   wide ? wifeLink(i, h, true) : null, i.canFix && !fixOn ? fixBtn(h) : null);
 
@@ -143,7 +159,7 @@ const changeKind = (i, short = false) => i.last?.end != null && anchorOf(i.feeds
   : null;
 const promptView = (base, i) => VStack({ ...base, spacing: 2 },
   t("Top-up?", 18, "bold", { color: GOLD }),
-  i.byTap ? refreshBtn(i) : second(dur(i.last.end - i.last.at) + " · " + SIDE[i.last.side], 14),
+  i.byTap ? refreshBtn(i) : second(dur(activeMs(i.last)) + " · " + SIDE[i.last.side], 14),
   Spacer({ minLength: 0 }),
   choice(i, "topup", "Top-up · " + i.hero, true),
   choice(i, "regular", "Regular · " + i.clock(i.last.at + INTERVAL)));
@@ -172,9 +188,9 @@ const statusLine = (i, small) => HStack({ spacing: 3, ...LEFT },
 const nextLine = (i, font) => t(i.last ? "Next · " + SIDE[i.nextSide] : "No feeds yet", font, "semibold", { color: GOLD, minScale: 0.85 });
 const heroTime = (i, font) => t(i.hero, font, "bold", { color: i.due ? GOLD : INK, accentable: true, contentTransition: "numericText", minScale: 0.8 });
 const head = (i, wide) => VStack({ align: "leading", spacing: wide ? 2 : 0, ...LEFT },
-  i.feeding ? [i.byTap ? refreshBtn(i) : wide ? second("Feeding now", 15) : statusLine(i, false),
+  i.feeding ? [i.byTap ? refreshBtn(i) : wide ? second(i.paused ? "Paused" : "Feeding now", 15) : statusLine(i, false),
     t(SIDE[i.last.side] + (wide ? " side" : ""), 34, "bold", { color: INK, accentable: true, contentTransition: "numericText", minScale: 0.8 }),
-    t(wide ? "From " + i.clock(i.last.at) + " · next " + i.clock(i.nextAt) : "Feeding · " + i.clock(i.last.at), 15, "semibold", { color: S.gray, minScale: 0.85, padding: { top: 4 } })]
+    t(wide ? "From " + i.clock(i.last.at) + " · next " + i.clock(i.nextAt) : i.paused ? "Paused · " + i.clock(i.last.pausedAt) : "Feeding · " + i.clock(i.last.at), 15, "semibold", { color: S.gray, minScale: 0.85, padding: { top: 4 } })]
     : i.byTap ? [refreshBtn(i), heroTime(i, 34), nextLine(i, 15)]
     : [nextLine(i, wide ? 17 : 15), heroTime(i, 34), !wide || i.cheering ? statusLine(i, false) : null]);
 
@@ -187,7 +203,7 @@ const rowsList = (ctx, i, avail) => {
   const row = f => HStack({ spacing: 8, height: h, maxWidth: "infinity" },
     t(i.span(f), 15, old(f) ? "regular" : "semibold", { color: old(f) ? S.muted : INK, width: 118, frameAlign: "leading", monospacedDigit: true }),
     second(SIDE[f.side] + (f.kind === "topup" ? " · Top-up" : f.kind === "pending" ? " · ?" : ""), 14, { ...LEFT, minScale: 0.75 }),
-    t(f.end != null ? dur(f.end - f.at) : "", 13, "regular", { color: S.muted, fixedSize: true }));
+    t(f.end != null ? dur(activeMs(f)) : "", 13, "regular", { color: S.muted, fixedSize: true }));
   return List({ id: "feeds", spacing: 0 },
     Header({ height: 32, spacing: 8 }, t(i.withTopups, 15, "semibold", { ...LEFT, minScale: 0.75 })),
     list.map(row));
@@ -215,7 +231,7 @@ function adopt(ctx, data) {
 }
 
 // Keep the displayed log intact until the server acknowledges a write.
-const labels = { log_feed: "Start feed", end_feed: "End feed", classify_feed: "Classify feed",
+const labels = { log_feed: "Start feed", end_feed: "End feed", pause_feed: "Pause feed", resume_feed: "Resume feed", classify_feed: "Classify feed",
   nudge_feed: "Adjust time", undo_feed: "Undo change", reset_log: "Reset log", read_history: "History" };
 async function run(ctx, tool, input = {}) {
   const s = ctx.state;
@@ -259,7 +275,7 @@ const historyList = (base, i, a, n) => {
       t(k && day(rows[k - 1]) === day(f) ? "" : day(f), 13, "regular", { color: S.muted, width: 46, frameAlign: "leading" }),
       t(i.span(f), 15, "semibold", { width: 102, frameAlign: "leading", monospacedDigit: true, minScale: 0.8 }),
       second(SIDE[f.side] + (f.kind === "topup" ? " · Top-up" : f.kind === "pending" ? " · ?" : ""), 14, { ...LEFT, minScale: 0.75 }),
-      t(f.end != null ? dur(f.end - f.at) : "", 13, "regular", { color: S.muted, fixedSize: true }))) : second("No history", 15),
+      t(f.end != null ? dur(activeMs(f)) : "", 13, "regular", { color: S.muted, fixedSize: true }))) : second("No history", 15),
     Spacer({ minLength: 0 }),
     HStack({ spacing: 8, maxWidth: "infinity" }, pager(i, a, n, true)));
 };
@@ -268,7 +284,7 @@ const archiveView = (base, i, a) => {
   return VStack({ ...base, spacing: 2 },
     second(f ? sayDay(dayOf(f.at, i.zone), { month: "short", day: "numeric", year: "numeric" }) : "No history", 14),
     f ? t(i.span(f), 17, "bold", { minScale: 0.75 }) : null,
-    f ? second(SIDE[f.side] + (f.end != null ? " · " + dur(f.end - f.at) : ""), 14) : null,
+    f ? second(SIDE[f.side] + (f.end != null ? " · " + dur(activeMs(f)) : ""), 14) : null,
     f && !regular(f) ? second(f.kind === "topup" ? "Top-up" : "Unclassified", 13) : null,
     Spacer({ minLength: 0 }),
     HStack({ spacing: 5 },
@@ -294,6 +310,8 @@ widget = {
       return run(ctx, "log_feed", { side });
     },
     end(ctx) { return run(ctx, "end_feed"); },
+    pause(ctx) { return run(ctx, "pause_feed"); },
+    resume(ctx) { return run(ctx, "resume_feed"); },
     classify(ctx, a) {
       const from = a.from ?? ctx.state.feeds?.at(-1)?.kind ?? "regular";
       return run(ctx, "classify_feed", { id: a.id, kind: a.kind, from });
@@ -331,7 +349,7 @@ widget = {
       if (a.index) { a.index = Math.max(0, a.index - n); a.until = ctx.now + FIX_OPEN; }
     },
   },
-  leftOut: { small: ["nudge", "refresh"] },
+  leftOut: { small: ["nudge", "refresh", "pause", "resume"] },
   timeline(ctx) {
     const s = ctx.state, feeds = s.feeds ?? [], last = anchorOf(feeds) ?? feeds.at(-1), out = [];
     if (s.armed?.until > ctx.now) out.push({ at: s.armed.until, state: { armed: null } });
@@ -383,10 +401,10 @@ widget = {
         t(i.last ? i.span(i.last) : "—", 17, "bold", { monospacedDigit: true, minScale: 0.8 }),
         changeKind(i) ?? second(i.last ? SIDE[i.last.side] + " side" : "The log is empty", 15, { minScale: 0.85 }), Spacer({ minLength: 0 }), tools(i, 36));
       return i.feeding
-        ? VStack(base, second("Feeding · " + SIDE[i.last.side], 15),
-          Text({ date: i.anchor.at, style: "timer" }, { font: 28, weight: "bold", monospacedDigit: true, color: INK, lineLimit: 1, minScale: 0.8, accentable: true }),
+        ? VStack(base, second((i.paused ? "Paused · " : "Feeding · ") + SIDE[i.last.side], 15),
+          timer(i, { font: 28, accentable: true }),
           i.byTap ? refreshBtn(i) : second("Next " + i.clock(i.nextAt), 15, { minScale: 0.85 }), Spacer({ minLength: 0 }),
-          row(main("Done", "end", {}, { height: 36, maxWidth: "infinity", padding: { horizontal: 8 } })))
+          row(doneBtn(i, 36)))
         : VStack(base, i.byTap ? [refreshBtn(i), heroTime(i, 28), nextLine(i, 15)] : [nextLine(i, 15), heroTime(i, 28), statusLine(i, true)], Spacer({ minLength: 0 }),
           row(main(SIDE[i.nextSide], "feed", { side: i.nextSide }, { height: 36, maxWidth: "infinity", padding: { horizontal: 8 } }))); }
     // Medium: the ring is the picture. Beside it only the time, the side and one row of controls. The fix view takes the whole card.
@@ -409,14 +427,14 @@ widget = {
       ? Gauge({ value: i.frac, min: 0, max: 1, valueLabel: i.clock(i.nextAt), label: Icon("baby", { label: "Next feed" }), style: "circularCapacity" })
       : VStack({ spacing: 0 }, Icon("baby", { font: 20, label: "Feed" }), Text(i.feeding ? SIDE[i.last.side] : i.last ? "Now" : "—", { font: 15, weight: "semibold", lineLimit: 1, minScale: 0.6 })); },
     rectangular: ctx => { const i = info(ctx); return VStack({ align: "leading", spacing: 0, maxWidth: "infinity", frameAlign: "leading" },
-      Text(i.feeding ? "Feeding · " + SIDE[i.last.side] + " side" : i.due ? "Feed due" : "Next feed", { font: 15, weight: "semibold", lineLimit: 1, minScale: 0.6 }),
+      Text(i.feeding ? (i.paused ? "Paused · " : "Feeding · ") + SIDE[i.last.side] + " side" : i.due ? "Feed due" : "Next feed", { font: 15, weight: "semibold", lineLimit: 1, minScale: 0.6 }),
       Text(!i.last ? "No feeds yet" : i.feeding ? "From " + i.clock(i.last.at) : (i.due ? "" : i.clock(i.nextAt) + " · ") + SIDE[i.nextSide] + " side", { font: 15, lineLimit: 1, minScale: 0.6 }),
       i.last ? Progress({ timerInterval: [i.anchor.at, i.nextAt] }) : null); },
-    inline: ctx => { const i = info(ctx); return Text(!i.last ? "No feeds yet" : i.feeding ? "Feeding · " + SIDE[i.last.side] : i.due ? "Feed now · " + SIDE[i.nextSide] : "Feed " + i.clock(i.nextAt) + " · " + SIDE[i.nextSide]); },
+    inline: ctx => { const i = info(ctx); return Text(!i.last ? "No feeds yet" : i.feeding ? (i.paused ? "Paused · " : "Feeding · ") + SIDE[i.last.side] : i.due ? "Feed now · " + SIDE[i.nextSide] : "Feed " + i.clock(i.nextAt) + " · " + SIDE[i.nextSide]); },
   },
   // The button starts a feed on the next side, or ends the one in progress.
   control: ctx => { const i = info(ctx); return i.last?.kind === "pending"
     ? { title: "Pick in widget", value: "Top-up?", icon: "baby", action: "feed" }
-    : i.feeding ? { title: "End feed", value: "From " + i.clock(i.last.at), icon: "check", action: "end" }
+    : i.feeding ? { title: "End feed", value: i.paused ? "Paused" : "From " + i.clock(i.last.at), icon: "check", action: "end" }
     : { title: "Start feed", value: i.last ? SIDE[i.nextSide] + " side" : "No feeds yet", icon: "baby", action: "feed" }; },
 };

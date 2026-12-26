@@ -2,6 +2,7 @@
 // GET  /api/feeds?h=<id>                            -> { feeds: [{ at, side, end?, t? }], clearedAt, undoUntil }
 // POST /api/feeds?h=<id>&op=feed&side=L|R           -> starts a feed now (server clock); a second tap within 60 s, on a feed still in progress, is ignored
 // POST /api/feeds?h=<id>&op=end[&ago=M]             -> ends the last feed now, or M minutes ago
+// POST /api/feeds?h=<id>&op=pause | op=resume       -> pauses or resumes the feed in progress
 // POST /api/feeds?h=<id>&op=classify&id=T&kind=regular|topup -> classify the latest completed session
 // POST /api/feeds?h=<id>&op=start&ago=M             -> the last feed started M minutes ago
 // POST /api/feeds?h=<id>&op=nudge&field=at|end&by=N -> moves the last feed's start or end by N minutes
@@ -11,6 +12,7 @@
 // POST /api/feeds?h=<id>&op=restore                 -> brings feeds from history back into the log, next to any logged since (last KEEP; undo works)
 // Feeds past the last KEEP and feeds cleared by reset move to `history`, shown by /api/history. Nothing is deleted.
 // A feed: at = start, end = end (missing while feeding or if never set), t = when it was logged.
+// pauses = [[from, to], ...] and pausedAt = start of the running pause, both optional.
 import { createStorage } from "../lib/storage.js";
 
 const storage = createStorage(process.env);
@@ -52,6 +54,10 @@ const num = (v, lo, hi) => { const n = Math.round(Number(v)); return v != null &
 
 // Keep these rules identical on the server and in the standalone widget.
 const regular = f => f.kind !== "topup" && f.kind !== "pending";
+// Feeding time leaves the pauses out. `pauses`: [from, to] pairs; `pausedAt`: a pause that still runs.
+const pausedMs = (f, until) => [...(f.pauses ?? []), ...(f.pausedAt ? [[f.pausedAt, until]] : [])]
+  .reduce((sum, [from, to]) => sum + Math.max(0, Math.min(to, until) - Math.max(from, f.at)), 0);
+export const activeMs = (f, until = f.end) => Math.max(0, until - f.at - pausedMs(f, until));
 const anchorOf = feeds => [...feeds].reverse().find(regular);
 // "Today" runs midnight to midnight in the family's time zone. The server runs in UTC, so the zone is fixed here, not taken from a phone.
 const TZ = "Asia/Jerusalem";
@@ -62,9 +68,9 @@ const midnightOf = ms => { const local = ms + offsetAt(ms), m = local - (((local
 const sinceMidnight = (feeds, now) => { const from = midnightOf(now); return feeds.filter(f => f.end != null && f.at >= from && f.at <= now); };
 function finish(feeds, f, now, suggest) {
   const previous = anchorOf(feeds.slice(0, -1));
-  // However long after the previous feed: under 5 minutes is a top-up, 5 to 10 minutes asks the parents.
-  if (suggest && previous && f.end - f.at <= 10 * MIN)
-    f.kind = f.end - f.at < 5 * MIN ? "topup" : "pending";
+  // However long after the previous feed, by feeding time without pauses: under 5 minutes is a top-up, 5 to 10 minutes asks the parents.
+  if (suggest && previous && activeMs(f) <= 10 * MIN)
+    f.kind = activeMs(f) < 5 * MIN ? "topup" : "pending";
   if (regular(f)) {
     const count = sinceMidnight([...feeds.slice(0, -1), f], now).filter(regular).length;
     const alreadyCelebrated = feeds.some(row => row.celebration?.count === count && row.celebration.at >= midnightOf(now));
@@ -99,8 +105,10 @@ export function apply(d, q, now) {
     case "feed": {
       if (last?.kind === "pending") break;
       if (last && last.end == null && now - (last.t ?? last.at) < DOUBLE_TAP_MS) break; // a double tap on the same feed
+      // Done during a pause ends the feed at the pause, so the tap itself can be later than the end.
+      const doneAt = Math.max(last?.end ?? 0, d.prevOp === "end" ? d.prevAt : 0);
       // Same side only: a quick switch to the other side is a real feed.
-      if (last?.end != null && last.side === (q.side === "R" ? "R" : "L") && now >= last.end && now - last.end < AFTER_DONE_MS) break;
+      if (last?.end != null && last.side === (q.side === "R" ? "R" : "L") && now >= last.end && now - doneAt < AFTER_DONE_MS) break;
       const all = [...feeds, { at: now, side: q.side === "R" ? "R" : "L", t: now }];
       if (all.length > KEEP) d.history = [...d.history, ...all.slice(0, all.length - KEEP)];
       d.feeds = all.slice(-KEEP);
@@ -109,11 +117,19 @@ export function apply(d, q, now) {
     case "end": {
       const ago = q.ago == null ? 0 : num(q.ago, 0, 180);
       if (ago == null || !last || (last.end != null && q.ago == null)) break; // a second "done" tap changes nothing
-      const f = { ...last, end: Math.max(last.at, now - ago * MIN) };
+      // Done during a pause: the feeding stopped when the pause began.
+      const f = { ...last, end: Math.max(last.at, Math.min(last.pausedAt ?? now, now - ago * MIN)), pausedAt: undefined };
       if (last.end == null) finish(feeds, f, now, q.suggest === "1");
       edit(f);
       break;
     }
+    case "pause":
+      if (last && last.end == null && !last.pausedAt) d.feeds = [...feeds.slice(0, -1), { ...last, pausedAt: now }];
+      break;
+    case "resume":
+      if (last && last.end == null && last.pausedAt)
+        d.feeds = [...feeds.slice(0, -1), { ...last, pausedAt: undefined, pauses: [...(last.pauses ?? []), [last.pausedAt, now]] }];
+      break;
     case "classify": {
       // A delayed choice from the other phone must never edit a different feed.
       if (!last || last.end == null || String(last.t ?? last.at) !== q.id ||

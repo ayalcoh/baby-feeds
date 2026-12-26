@@ -1,6 +1,6 @@
 // Feed history page: GET /api/history?h=<id> -> an HTML page with every feed, by day, newest first.
 // Read only. It shows `feeds` and `history` (feeds that left the widget's log), in Israel time.
-import { read, householdId } from "./feeds.js";
+import { read, householdId, activeMs } from "./feeds.js";
 
 const ZONE = "Asia/Jerusalem";
 const MIN = 60 * 1000;
@@ -29,11 +29,11 @@ export function page(feeds, now) {
   });
   const today = dayKey.format(now), yesterday = dayKey.format(now - 24 * 60 * MIN);
   const sections = [...days.entries()].reverse().map(([k, list]) => {
-    const total = list.reduce((s, f) => s + (f.end != null ? mins(f.end - f.at) : 0), 0);
+    const total = list.reduce((s, f) => s + (f.end != null ? mins(activeMs(f)) : 0), 0);
     const title = k === today ? "Today" : k === yesterday ? "Yesterday" : dayName.format(list[0].at);
     const rows = [...list].reverse().map(f => {
       const live = f.end == null && now - f.at < OPEN_MS;
-      const len = f.end != null ? span(mins(f.end - f.at)) : live ? "feeding now" : "no end time";
+      const len = f.end != null ? span(mins(activeMs(f))) : live ? f.pausedAt ? "paused" : "feeding now" : "no end time";
       return `<li><span class="t">${clock.format(f.at)}${f.end != null ? `–${clock.format(f.end)}` : ""}</span>` +
         `<span class="s ${f.side === "R" ? "r" : "l"}">${f.side === "R" ? "Right" : "Left"}</span>` +
         `<span class="d${live ? " live" : ""}">${len}</span>` +

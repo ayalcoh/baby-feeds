@@ -2,7 +2,7 @@
  "skill": "48b56b1a.fc7bec19",
  "harness": "1.1",
  "name": "Feeding Clock",
- "prompt": "Home Screen widget that tells me when my newborn baby needs to breastfeed, and lets me message my wife, with a way to reset the feed log; my wife and I share one feed log. Each feed has a side, a start time and an end time that I can set exactly; the next feed is 3 hours from the start; the Home Screen shows which side and when the next feed is; in English, with the message to my wife in Hebrew; I mostly use the medium size; with motion and a look that is not generic; with few, quiet buttons, and the time fixes in a small view of their own; when one of us updates something it should reach the other phone fast; using the Baby-feeds-opal MCP connector",
+ "prompt": "Home Screen widget that tells me when my newborn baby needs to breastfeed, and lets me message my wife, with a way to reset the feed log; my wife and I share one feed log. Each feed has a side, a start time and an end time that I can set exactly; the next feed is 3 hours from the start; the Home Screen shows which side and when the next feed is; in English, with the message to my wife in Hebrew; I mostly use the medium size; with motion and a look that is not generic; with few, quiet buttons, and the time fixes in a small view of their own; when one of us updates something it should reach the other phone fast; a feed can be paused and resumed; using the Baby-feeds-opal MCP connector",
  "look": {
   "level": 3,
   "style": "Night crib moon",
@@ -24,6 +24,8 @@
    "read_history",
    "log_feed",
    "end_feed",
+   "pause_feed",
+   "resume_feed",
    "classify_feed",
    "nudge_feed",
    "undo_feed",

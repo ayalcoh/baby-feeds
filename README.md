@@ -11,7 +11,8 @@ Each session records side, start and end.
 
 1. Tap the side (**Left** / **Right**) when the feed starts. The start time is stamped.
 2. While feeding, the widget shows **Done**. Tap it when the feed ends. The end time is stamped.
-3. Tapped late? The pencil opens the fix view: **−5** moves the time 5 minutes earlier, **+1** moves it 1 minute later. Medium and larger show the start and the end together, with −5, −1, +1 and +5. Undo and reset log are in the same view, and reset is nowhere else. Reset asks first: **Keep** leaves the log as it is, **Clear all** clears it for both phones.
+3. A break in the middle? **Pause** stops the feeding timer and **Resume** continues it, on both phones (in every size but small, which only shows the pause). Paused time does not count as feeding time, also for the top-up rule. The next feed is still 3 hours from the start. **Done** during a pause ends the feed at the moment the pause began.
+4. Tapped late? The pencil opens the fix view: **−5** moves the time 5 minutes earlier, **+1** moves it 1 minute later. Medium and larger show the start and the end together, with −5, −1, +1 and +5. Undo and reset log are in the same view, and reset is nowhere else. Reset asks first: **Keep** leaves the log as it is, **Clear all** clears it for both phones.
 
 A feed that was never ended stops counting as "in progress" 3 hours after its start. Undo takes back the last change for 15 minutes.
 
@@ -44,7 +45,7 @@ The widget requires Claude for iOS with custom widgets and custom connectors ena
 ### On each phone
 
 1. In Claude settings, add a custom remote MCP connector named **Baby-feeds-opal MCP** (the widget finds it by this exact name) using the deployed URL `https://baby-feeds-opal.vercel.app/api/mcp` (or the isolated test deployment's URL). Choose **API key** and **Authorization: Bearer**. Enter only that parent's key in the credential field.
-2. Enable the eight tools listed in `widget/widget.json`. The two read tools are read-only. Only `reset_log` is marked destructive. If Claude blocks this connector or requires interactive approval for every call, keep the old widget installed.
+2. Enable the ten tools listed in `widget/widget.json`. The two read tools are read-only. Only `reset_log` is marked destructive. If Claude blocks this connector or requires interactive approval for every call, keep the old widget installed.
 3. Ask Claude to check the widget files from the intended Git branch against the connected tools. Use a separate test widget first. Confirm that both accounts can read the same test data, updates appear after refresh, and Reset asks for a second tap. Keep both existing widgets until the test succeeds. Older widgets count top-ups as regular feeds, so update both phones together.
 
 Tap the moon ring to refresh (medium and larger); in small, the pencil and the side buttons load the log too. When background reads are unavailable, tap **Load** or the last update age. iOS controls refresh timing. If an action needs confirmation, tap **Tap again** within 20 seconds or cancel. A write that returns no snapshot triggers a fresh read. If a request fails, refresh before repeating the action.
@@ -81,6 +82,7 @@ Calls to the two legacy endpoints need `?h=<household ID>`. A wrong ID returns 4
 | `POST /api/feeds?h=…&op=feed&side=L\|R` | starts a feed now (server clock); a second tap within 60 s, on a feed still in progress, is ignored |
 | `POST /api/feeds?h=…&op=end[&ago=M]` | ends the last feed now, or M minutes ago; a second plain `end` changes nothing |
 | `POST /api/feeds?h=…&op=end&suggest=1` | ends a session and enables the short-session prompt |
+| `POST /api/feeds?h=…&op=pause` / `op=resume` | pauses or resumes the feed in progress; a repeat changes nothing |
 | `POST /api/feeds?h=…&op=classify&id=T&from=K&kind=regular\|topup` | changes the latest completed session if its logging timestamp and previous kind still match |
 | `POST /api/feeds?h=…&op=start&ago=M` | the last feed started M minutes ago |
 | `POST /api/feeds?h=…&op=nudge&field=at\|end&by=N` | moves the last feed's start or end by N minutes |
@@ -89,7 +91,7 @@ Calls to the two legacy endpoints need `?h=<household ID>`. A wrong ID returns 4
 | `POST /api/feeds?h=…&op=reset` | clears the log (undo brings it back within 15 min) |
 | `POST /api/feeds?h=…&op=restore` | brings feeds from history back into the log, keeping any logged since (up to 200; undo works). Also the connector's `restore_log`; the widget has no button for it |
 
-A feed: `at` = start, `end` = end (missing while feeding or if never set), `t` = when it was logged. Optional `kind` is `pending`, `regular` (default), or `topup`. Optional `chosen` marks a type that a parent picked. Optional `celebration` records the count and server time. Times are always the server's clock: the widget sends "M minutes ago", never a time of its own. `clearedAt` is kept for widgets from before `undoUntil`.
+A feed: `at` = start, `end` = end (missing while feeding or if never set), `t` = when it was logged. Optional `kind` is `pending`, `regular` (default), or `topup`. Optional `chosen` marks a type that a parent picked. Optional `pauses` lists `[from, to]` pairs, and `pausedAt` is the start of a pause that still runs: feeding time leaves both out. Optional `celebration` records the count and server time. Times are always the server's clock: the widget sends "M minutes ago", never a time of its own. `clearedAt` is kept for widgets from before `undoUntil`.
 
 Every POST returns the full updated log.
 
