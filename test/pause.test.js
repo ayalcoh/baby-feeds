@@ -75,8 +75,8 @@ test("moving the start past a pause never gives a negative time", () => {
   assert.equal(activeMs(d.feeds.at(-1), T + 10 * MIN), 6 * MIN);
   at(d, 11, "pause"); at(d, 20, "nudge", { field: "at", by: 15 });
   assert.equal(activeMs(d.feeds.at(-1), T + 20 * MIN), 0);
-  at(d, 21, "end");
-  assert.equal(activeMs(d.feeds.at(-1)), 0);
+  at(d, 21, "end"); // no feeding time at all: dropped as a mistake
+  assert.equal(d.feeds.length, 1);
 });
 
 test("both phones pause and resume in every size; the reminder stays start to start", async () => {

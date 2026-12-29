@@ -1,7 +1,8 @@
 // Shared feed log for the Feeding Clock widget. Every POST returns the whole log, like GET.
 // GET  /api/feeds?h=<id>                            -> { feeds: [{ at, side, end?, t? }], clearedAt, undoUntil }
 // POST /api/feeds?h=<id>&op=feed&side=L|R           -> starts a feed now (server clock); a second tap within 60 s, on a feed still in progress, is ignored
-// POST /api/feeds?h=<id>&op=end[&ago=M]             -> ends the last feed now, or M minutes ago
+// POST /api/feeds?h=<id>&op=end[&ago=M]             -> ends the last feed now, or M minutes ago; a feed under 30 s was a mistake and is dropped (undo brings it back)
+// POST /api/feeds?h=<id>&op=delete&id=T             -> deletes one feed from the log, not into history (undo brings it back for 15 min)
 // POST /api/feeds?h=<id>&op=pause | op=resume       -> pauses or resumes the feed in progress
 // POST /api/feeds?h=<id>&op=classify&id=T&kind=regular|topup -> classify the latest completed session
 // POST /api/feeds?h=<id>&op=start&ago=M             -> the last feed started M minutes ago
@@ -10,7 +11,7 @@
 // POST /api/feeds?h=<id>&op=undo                    -> takes back the last change (15 min window)
 // POST /api/feeds?h=<id>&op=reset                   -> clears the log (undo brings it back for 15 min); the feeds stay in history
 // POST /api/feeds?h=<id>&op=restore                 -> brings feeds from history back into the log, next to any logged since (last KEEP; undo works)
-// Feeds past the last KEEP and feeds cleared by reset move to `history`, shown by /api/history. Nothing is deleted.
+// Feeds past the last KEEP and feeds cleared by reset move to `history`, shown by /api/history. Only op=delete and the 30 s rule remove a feed for good.
 // A feed: at = start, end = end (missing while feeding or if never set), t = when it was logged.
 // pauses = [[from, to], ...] and pausedAt = start of the running pause, both optional.
 import { createStorage } from "../lib/storage.js";
@@ -22,6 +23,7 @@ const MIN = 60 * 1000;
 const UNDO_MS = 15 * MIN;
 const DOUBLE_TAP_MS = 60 * 1000;
 const AFTER_DONE_MS = 10 * 1000; // "Done" turns into the side buttons, so a double tap on it can land on one
+const MISTAKE_MS = 30 * 1000; // Done this soon means that the start was a mistake
 const TEST = false; // true only while testing writes with GET
 
 // Private store, read with useCache: false so a read always sees the latest write.
@@ -108,8 +110,11 @@ export function apply(d, q, now) {
       // Done during a pause ends the feed at the pause, so the tap itself can be later than the end.
       const doneAt = Math.max(last?.end ?? 0, d.prevOp === "end" ? d.prevAt : 0);
       // Same side only: a quick switch to the other side is a real feed.
-      if (last?.end != null && last.side === (q.side === "R" ? "R" : "L") && now >= last.end && now - doneAt < AFTER_DONE_MS) break;
-      const all = [...feeds, { at: now, side: q.side === "R" ? "R" : "L", t: now }];
+      const side = q.side === "R" ? "R" : "L";
+      if (last?.end != null && last.side === side && now >= last.end && now - doneAt < AFTER_DONE_MS) break;
+      // Done can also drop the feed (see "end"). Then the feed that it ended is only in `prev`.
+      if (d.prevOp === "end" && d.prev?.at(-1)?.side === side && now >= d.prevAt && now - d.prevAt < AFTER_DONE_MS) break;
+      const all = [...feeds, { at: now, side, t: now }];
       if (all.length > KEEP) d.history = [...d.history, ...all.slice(0, all.length - KEEP)];
       d.feeds = all.slice(-KEEP);
       break;
@@ -119,8 +124,16 @@ export function apply(d, q, now) {
       if (ago == null || !last || (last.end != null && q.ago == null)) break; // a second "done" tap changes nothing
       // Done during a pause: the feeding stopped when the pause began.
       const f = { ...last, end: Math.max(last.at, Math.min(last.pausedAt ?? now, now - ago * MIN)), pausedAt: undefined };
+      // By feeding time, so a start that was moved earlier with the pencil stays. "Ago" is a correction, never a mistake.
+      if (last.end == null && q.ago == null && activeMs(f) < MISTAKE_MS) { d.feeds = feeds.slice(0, -1); break; }
       if (last.end == null) finish(feeds, f, now, q.suggest === "1");
       edit(f);
+      break;
+    }
+    case "delete": {
+      // By id, so a tap on an old screen never deletes a feed that the parent did not see.
+      const rest = feeds.filter(f => String(f.t ?? f.at) !== q.id);
+      if (rest.length === feeds.length - 1) d.feeds = rest;
       break;
     }
     case "pause":

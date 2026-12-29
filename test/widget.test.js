@@ -199,6 +199,7 @@ test("small fix view keeps Undo and Reset separate across expiry and legacy stat
   assert.equal(undo.hidden, true);
   assert.equal(reset.hidden, false);
   await tap("reset");
+  await tap("resetAll");
   await tap("clear");
   assert.equal(controls()[1].hidden, true);
   await tap("undo");
@@ -239,6 +240,7 @@ test("confirmation never clears the displayed log before a second tap and expire
     return call(name, input);
   };
   await tap("reset");
+  await tap("resetAll");
   await tap("clear");
   assert.match(JSON.stringify(w.render(ctx)), /Tap again/);
   assert.equal(ctx.state.feeds.length, 1);
@@ -248,6 +250,7 @@ test("confirmation never clears the displayed log before a second tap and expire
   assert.equal(calls.length, 1);
   assert.equal(log.feeds.length, 1);
   await tap("reset");
+  await tap("resetAll");
   await tap("clear");
   await tap("confirm");
   assert.deepEqual(calls[1], calls[2]);
@@ -571,21 +574,28 @@ test("reset asks first on every size, keeps the log by default, and expires afte
     calls.length = 0;
     await tap("reset");
     await tap("reset"); // a double tap on the trash
-    const tree = JSON.stringify(w.render(ctx));
+    let tree = JSON.stringify(w.render(ctx));
+    assert.match(tree, /Delete\?/);
+    assert.ok(tree.indexOf('"action":"resetAll"') < tree.indexOf('"action":"close"')); // Keep is at the bottom
+    await tap("resetAll");
+    tree = JSON.stringify(w.render(ctx));
     assert.match(tree, /Clear log\?/);
-    assert.ok(tree.indexOf('"action":"clear"') < tree.indexOf('"action":"close"')); // Keep is at the bottom
+    assert.ok(tree.indexOf('"action":"close"') < tree.indexOf('"action":"clear"')); // Keep is where All was
     await w.load(ctx);
     assert.deepEqual(calls, []);
     await tap("close");
     assert.doesNotMatch(JSON.stringify(w.render(ctx)), /Clear all/);
   }
   await tap("reset");
+  assert.ok(w.timeline(ctx).some(e => e.at === ctx.now + 20000 && e.state.askDelete === 0));
+  await tap("resetAll");
   assert.ok(w.timeline(ctx).some(e => e.at === ctx.now + 20000 && e.state.askReset === 0));
   ctx.now += 20000;
   await tap("clear");
   assert.deepEqual(calls, []);
   assert.equal(log.feeds.length, 1);
   await tap("reset");
+  await tap("resetAll");
   await tap("clear");
   assert.deepEqual(calls, ["reset_log"]);
   assert.equal(log.feeds.length, 0);

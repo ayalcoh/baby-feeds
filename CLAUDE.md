@@ -37,5 +37,7 @@ The server uses `HOUSEHOLD_ID` for storage and legacy access. `api/mcp.js` accep
 - Undo lasts 15 minutes and the server returns undoUntil.
 - The server ignores repeat starts within 60 seconds while a feed is in progress.
 - The server ignores a start on the same side within 10 seconds of Done (a double tap on Done). The other side still starts.
+- `end` drops a feed with under 30 seconds of feeding time (`MISTAKE_MS`), as a start by mistake. Undo brings it back.
+- `delete_feed` takes a feed's id, never "the last one", so a tap on an old screen cannot delete a feed that the parent did not see.
 - Feeding time (`activeMs`) leaves pauses out: the top-up rule, durations and the feeding timer use it. The reminder does not: it stays start to start. Keep `pausedMs` and `activeMs` identical in `widget.js` and `api/feeds.js`.
 - Day boundary for counts and celebrations: midnight in `TZ = "Asia/Jerusalem"`, in both `widget.js` and `api/feeds.js` (`midnightOf`, `sinceMidnight`). Keep them identical.

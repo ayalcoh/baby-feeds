@@ -61,12 +61,13 @@ test("two authenticated MCP clients share the log, annotations, history and inde
   const manifest = JSON.parse(readFileSync("widget/widget.json", "utf8"));
   assert.deepEqual(tools.map(t => t.name).sort(), [...manifest.connector.tools, "restore_log"].sort()); // restore_log is for Claude chats, not the widget
   assert.deepEqual(tools.filter(t => t.annotations.readOnlyHint).map(t => t.name), ["read_feeds", "read_history"]);
-  assert.deepEqual(tools.filter(t => t.annotations.destructiveHint).map(t => t.name), ["reset_log"]);
+  assert.deepEqual(tools.filter(t => t.annotations.destructiveHint).map(t => t.name).sort(), ["delete_feed", "reset_log"]);
   assert.equal((await a("log_feed", { side: "Z" })).isError, true);
   assert.equal((await b("read_feeds", { op: "reset" })).isError, true);
   assert.equal(state.writes, 0);
   const started = await a("log_feed", { side: "R" });
   assert.equal(started.structuredContent.feeds[0].side, "R");
+  state.log.feeds[0].at = state.log.feeds[0].t -= 20 * 60000; // under 30 seconds counts as a mistake
   const ended = await b("end_feed");
   assert.ok(ended.structuredContent.feeds[0].end);
   assert.deepEqual((await a("read_feeds")).structuredContent, ended.structuredContent);
