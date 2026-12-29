@@ -28,6 +28,7 @@
    "resume_feed",
    "classify_feed",
    "nudge_feed",
+   "delete_feed",
    "undo_feed",
    "reset_log"
   ]
