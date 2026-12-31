@@ -4,7 +4,7 @@ Feeding Clock is a shared breastfeeding log for two parents. There are two parts
 
 ## Branches
 
-- Do new work on `on-demand`. Its feeding rules are in the README and are not implemented yet.
+- Do new work on `on-demand`. Its feeding rules are in the README. The widget is on trial as a second one, `Feeding On Demand`, and is not in `main`.
 - `feeding-newborn` is frozen: no new features.
 - `main` deploys to production. Don't push or merge to it without the owner's test and approval.
 - Both branches share one production server and one feed log. A change under `api/` or `lib/` must keep the `feeding-newborn` widget working.
@@ -46,7 +46,8 @@ The server uses `HOUSEHOLD_ID` for storage and legacy access. `api/mcp.js` accep
 
 ## Constants worth knowing
 
-- Feed interval: `INTERVAL = 3h` (start to start), in `widget.js`.
+- `INTERVAL = 4h` (start to start), in `widget.js` and as `ALERT_AFTER` in `lib/alert.js`. An open feed stops counting after `OPEN = 3h`, as in `api/history.js`.
+- Night is 22:00 to 08:00 in `TZ`: `skyOf`/`isNight` in `widget.js`, `isNight` in `lib/alert.js`. A test keeps them equal. By day 4 hours is a gentle reminder, at night a must.
 - Undo lasts 15 minutes and the server returns undoUntil.
 - The server ignores repeat starts within 60 seconds while a feed is in progress.
 - The server ignores a start on the same side within 10 seconds of Done (a double tap on Done). The other side still starts.

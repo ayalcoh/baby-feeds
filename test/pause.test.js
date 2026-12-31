@@ -95,7 +95,7 @@ test("both phones pause and resume in every size; the reminder stays start to st
   assert.equal(b.w.lockScreen.inline(b.ctx).args[0], "Paused · Right");
   await b.tap("resume");
   assert.equal(b.info().timerFrom, T + 10 * MIN);
-  assert.equal(b.info().nextAt, T + 180 * MIN);
+  assert.equal(b.info().nextAt, T + 240 * MIN);
   go(22); await b.tap("end");
   assert.equal(b.info().timerFrom, T); // back to the time since the start
   assert.match(b.shown("large"), /"12 min"/);

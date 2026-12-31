@@ -1,15 +1,15 @@
 {
  "skill": "48b56b1a.fc7bec19",
  "harness": "1.1",
- "name": "Feeding Clock",
- "prompt": "Home Screen widget that tells me when my newborn baby needs to breastfeed, and lets me message my wife, with a way to reset the feed log; my wife and I share one feed log. Each feed has a side, a start time and an end time that I can set exactly; the next feed is 3 hours from the start; the Home Screen shows which side and when the next feed is; in English, with the message to my wife in Hebrew; I mostly use the medium size; with motion and a look that is not generic; with few, quiet buttons, and the time fixes in a small view of their own; when one of us updates something it should reach the other phone fast; a feed can be paused and resumed; using the Baby-feeds-opal MCP connector",
+ "name": "Feeding On Demand",
+ "prompt": "Home Screen widget for on-demand breastfeeding of my newborn baby, that my wife and I share in one feed log. By day, 8:00 to 22:00, she feeds on demand, with a gentle reminder after 4 hours so we don't forget; at night, 22:00 to 8:00, she must feed every 4 hours. The circle is a ring of 12 feeds that counts today's feeds (8 to 12 a day) and also shows the time since the last feed, both prominent; it shows which side is next. Each feed has a side, a start time and an end time that I can set exactly, and can be paused and resumed; with a way to message my wife and to reset the log; in English, with the message to my wife in Hebrew; I mostly use the medium size; with motion and a look that is not generic; with few, quiet buttons, and the time fixes in a small view of their own; when one of us updates something it should reach the other phone fast; it is a second widget beside the first Feeding Clock; using the Baby-feeds-opal MCP connector",
  "look": {
   "level": 3,
   "style": "Night crib moon",
-  "idea": "When the next feed is due, which side",
-  "hero": "Next feed time inside a gold moon ring that fills as time passes",
+  "idea": "Feeds today, time since the last, which side",
+  "hero": "Today's feed count in a ring of 12 parts, with the time since the last feed",
   "archetype": "ring",
-  "palette": "deep blue ground, white ink, gold accent",
+  "palette": "deep blue by day, amber after 4 hours, near-black with dim amber at night",
   "type": "rounded"
  },
  "hosts": [

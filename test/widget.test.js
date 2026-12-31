@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { parse, apply, view } from "../api/feeds.js";
 import { execute } from "../lib/connector.js";
 import { page } from "../api/history.js";
+import { isNight } from "../lib/alert.js";
 
 const MIN = 60000, now = Date.UTC(2026, 5, 1, 1); // 04:00 in Tel Aviv (summer time, UTC+3)
 const evening = Date.UTC(2026, 5, 1, 19);           // 22:00 in Tel Aviv, so a day's feeds fit before it
@@ -32,21 +33,21 @@ test("two phones share the suggestion, reminder, correction and undo", async () 
   await a.tap("end");
   await b.w.load(b.ctx);
   assert.equal(b.info().last.kind, "pending");
-  assert.equal(b.info().nextAt, now + 135 * MIN);
+  assert.equal(b.info().nextAt, now + 195 * MIN);
   for (const family of ["small","medium","large","extraLarge","extraWide"]) {
     const render = () => JSON.stringify(b.w.render({ ...b.ctx, family }));
-    assert.match(render(), /Top-up · 03:15/);
-    assert.match(render(), /Regular · 04:00/);
+    assert.match(render(), /Top-up · 04:15/);
+    assert.match(render(), /Regular · 05:00/);
   }
   const id = String(now);
   await b.tap("classify", { id, kind: "topup" });
   await a.w.load(a.ctx);
   assert.equal(a.info().withTopups, "1 feed · 1 top-up");
-  assert.equal(a.info().nextAt, now + 135 * MIN);
+  assert.equal(a.info().nextAt, now + 195 * MIN);
   assert.match(page(log.feeds, a.ctx.now), /Top-up/);
   assert.ok(a.w.timeline(a.ctx).some(e => e.at === a.info().nextAt + 1000));
   await a.tap("classify", { id, kind: "regular" });
-  assert.equal(a.info().nextAt, now + 180 * MIN);
+  assert.equal(a.info().nextAt, now + 240 * MIN);
   await a.tap("undo");
   assert.equal(a.info().last.kind, "topup");
   a.ctx.now += 15 * MIN;
@@ -66,7 +67,7 @@ test("suggestion boundaries and legacy clients", () => {
 });
 
 test("a short session after the reminder is due asks, and a top-up leaves the reminder due", async () => {
-  const log = parse({ feeds: [feed(-200), { at: now, side: "R", t: now }] });
+  const log = parse({ feeds: [feed(-250), { at: now, side: "R", t: now }] });
   const { w, ctx, info, tap } = phone(log, now);
   ctx.now = now + 5 * MIN;
   await w.load(ctx);
@@ -77,7 +78,7 @@ test("a short session after the reminder is due asks, and a top-up leaves the re
   await tap("classify", { id: String(now), from: "pending", kind: "topup" });
   assert.equal(info().due, true);
   await tap("classify", { id: String(now), from: "topup", kind: "regular" });
-  assert.equal(info().nextAt, now + 180 * MIN);
+  assert.equal(info().nextAt, now + 240 * MIN);
 });
 
 test("the first session is never a top-up", () => {
@@ -94,9 +95,9 @@ test("an automatic top-up keeps the reminder, does not block the next feed, and 
   await tap("end");
   assert.equal(info().last.kind, "topup");
   assert.equal(info().withTopups, "1 feed · 1 top-up");
-  assert.equal(info().nextAt, now + 120 * MIN);
-  await tap("classify", { id: String(now), from: "topup", kind: "regular" });
   assert.equal(info().nextAt, now + 180 * MIN);
+  await tap("classify", { id: String(now), from: "topup", kind: "regular" });
+  assert.equal(info().nextAt, now + 240 * MIN);
   await tap("undo");
   assert.equal(info().last.kind, "topup");
   ctx.now += MIN;
@@ -310,7 +311,7 @@ test("Israel midnight resets totals without moving the reminder on both DST chan
     ctx.now = boundary;
     assert.equal(info().withTopups, "0 feeds today");
     assert.equal(info().nextAt, reminder);
-    assert.equal(reminder, boundary + 125 * MIN);
+    assert.equal(reminder, boundary + 185 * MIN);
   }
 });
 
@@ -322,7 +323,7 @@ test("a feed spanning Israeli midnight belongs to its start day and keeps its re
   await w.load(ctx);
   await tap("end");
   assert.equal(info().count, 0);
-  assert.equal(info().nextAt, start + 180 * MIN);
+  assert.equal(info().nextAt, start + 240 * MIN);
   assert.ok(!info().cheering);
 });
 
@@ -342,7 +343,7 @@ test("an eighth-feed celebration stops at midnight even before the next feed is 
 test("manual refresh schedules six age updates even when the ring is due right now", () => {
   const { w, ctx } = phone(parse(null));
   ctx.now += 17 * MIN; // stay clear of hourly sky updates
-  for (const feeds of [[], [feed(-180, ctx.now)], [feed(-240, ctx.now)]]) {
+  for (const feeds of [[], [feed(-240, ctx.now)], [feed(-300, ctx.now)]]) {
     ctx.state = { feeds, byTap: true, loadedAt: ctx.now - MIN };
     const entries = w.timeline(ctx);
     const offsets = Array.from(entries, e => (e.at - ctx.now) / MIN);
@@ -357,7 +358,7 @@ test("a reminder sharing a ring tick keeps all state expirations and distinct ne
   const tick = now + 30 * MIN;
   // The reminder timeline entry is one second after the actual due time.
   const due = tick - 1000;
-  ctx.state = { feeds: [feed(-180, due)], armed: { until: tick },
+  ctx.state = { feeds: [feed(-240, due)], armed: { until: tick },
     archive: { until: tick }, tapUntil: tick, undoUntil: tick - 999 };
   const entries = w.timeline(ctx);
   const matched = entries.filter(e => e.at === tick);
@@ -370,23 +371,66 @@ test("a reminder sharing a ring tick keeps all state expirations and distinct ne
   assert.equal(info().due, true);
 });
 
-test("ring advances every half hour from the regular feed, including after a top-up", () => {
-  const { w, ctx, info } = phone(parse(null));
-  ctx.state.feeds = [feed(-60), { ...feed(-25), kind: "topup" }];
-  const timeline = w.timeline(ctx);
-  const due = now + 120 * MIN;
-  assert.ok(timeline.some(e => e.at === due + 1000));
-  assert.ok(!timeline.some(e => e.at === now + 15 * MIN));
-  for (const elapsed of [30, 60, 90, 120, 150]) {
-    ctx.now = now + elapsed * MIN;
-    assert.ok(timeline.some(e => e.at === ctx.now));
-    const expected = Math.min(1, (60 + elapsed) / 180);
-    assert.equal(info().frac, expected);
-    const button = w.render(ctx).args[1].args[1][0], ring = button.args[1];
-    assert.equal(button.name, "Button");
+test("the ring has 12 parts and fills one for each regular feed today; the timer runs from the last one", async () => {
+  const noon = Date.UTC(2026, 5, 1, 12);
+  for (const n of [0, 1, 7, 12, 14]) {
+    const feeds = Array.from({ length: n }, (_, k) => feed((k - n) * 60, noon));
+    const { w, ctx, info } = phone(parse({ feeds: [...feeds, { ...feed(-25, noon), kind: "topup" }] }), noon);
+    await w.load(ctx);
+    const button = w.render(ctx).args[1].args[1][0], parts = button.args[1].args[1].map(c => c.args[0]);
     assert.equal(button.args[0].action, "refresh");
-    assert.equal(ring.args[2].args[0].trim[1], expected);
+    assert.equal(parts.length, 12);
+    assert.equal(parts.filter(p => p.stroke.light).length, Math.min(12, n));
+    assert.equal(info().count, n);
+    assert.match(JSON.stringify(button), new RegExp(`"args":\\["${n}"`));
+    if (n) assert.equal(info().timerFrom, feeds.at(-1).at);
   }
+});
+
+test("day is on demand, night is a must every 4 hours, in every size and in the message", async () => {
+  // Hours in Israel in winter: the start of the last feed, and now.
+  const cases = [
+    ["day", 11, 12.5, { must: false, due: false }, /Next side|Next · /, /לפי דרישה/, "#1F45B0"],
+    ["day, 4 hours", 9, 13.1, { must: false, due: true }, /4 hours passed|Offer · /, /אולי כדאי להציע/, "#6E420A"],
+    ["evening, due at night", 19.5, 20.5, { must: true, due: false }, /Tonight by 23:30|Next · /, /עד 23:30/, "#192E85"],
+    ["night", 25, 27, { must: true, due: false }, /05:00/, /עד 05:00/, "#05070F"],
+    ["night, 4 hours", 25, 29.1, { must: true, due: true }, /Wake/, /הבאה: עכשיו/, "#240C0A"],
+    ["a day reminder with no answer turns into a must at 22:00", 17, 22, { must: true, due: true }, /Wake/, /הבאה: עכשיו/, "#240C0A"],
+    ["night, due after 8:00", 29, 30, { must: false, due: false }, /09:00/, /לפי דרישה/, "#05070F"],
+    ["8:00 is day again", 28, 32, { must: false, due: true }, /4 hours passed|Offer · /, /אולי כדאי להציע/, "#6E420A"],
+  ];
+  for (const [name, start, at, want, words, message, ground] of cases) {
+    const hour = h => Date.UTC(2026, 11, 20, 22) + h * 60 * MIN, p = phone(parse({ feeds: [{ at: hour(start), end: hour(start) + 20 * MIN, side: "L" }] }), hour(at));
+    p.ctx.timeZone = "Asia/Jerusalem";
+    await p.w.load(p.ctx);
+    const i = p.info();
+    assert.deepEqual({ must: i.must, due: i.due }, want, name);
+    assert.match(decodeURIComponent(i.wa), message, name);
+    for (const family of ["small", "medium", "large", "extraLarge", "extraWide"]) {
+      const tree = p.w.render({ ...p.ctx, family });
+      assert.match(JSON.stringify(tree), words, name + " " + family);
+      assert.equal(tree.args[0].containerBackground.linear[0], ground, name);
+    }
+    for (const draw of Object.values(p.w.lockScreen)) assert.doesNotMatch(JSON.stringify(draw(p.ctx)), /undefined|NaN/);
+  }
+});
+
+test("the widget and the alert agree on when night is", async () => {
+  const { runtime } = phone(parse(null));
+  for (let h = 0; h < 48; h++) {
+    const at = Date.UTC(2026, 9, 24, 12) + h * 60 * MIN; // across the change to winter time
+    runtime.at = at;
+    assert.equal(vm.runInContext("isNight(at)", runtime), isNight(at));
+  }
+});
+
+test("a feed left open stops counting after 3 hours, and the widget redraws then", async () => {
+  const { w, ctx, info } = phone(parse({ feeds: [{ at: now, side: "L", t: now }] }), now + MIN);
+  await w.load(ctx);
+  assert.ok(info().feeding);
+  assert.ok(w.timeline(ctx).some(e => e.at === now + 180 * MIN + 1000));
+  ctx.now = now + 180 * MIN;
+  assert.ok(!info().feeding);
 });
 
 test("pending top-up control refreshes without starting a feed", async () => {
@@ -416,7 +460,7 @@ test("a celebration shows on a phone that loads late, until the next feed starts
   await w.load(ctx);
   assert.ok(info().cheering);
   assert.match(JSON.stringify(w.render(ctx)), /Great job, team!/);
-  const due = noon + 180 * MIN;
+  const due = noon + 240 * MIN;
   assert.ok(w.timeline(ctx).some(e => e.at === due + 1000)); // redraws to the bell without a load
   ctx.now = due - 1;
   assert.ok(info().cheering);
@@ -451,7 +495,7 @@ test("a corrected time decides the type again", async () => {
   ctx.state.fix.fam = "large";
   await tap("nudge", { field: "at", by: -5 });
   assert.equal(info().last.kind, undefined);
-  assert.equal(info().nextAt, now + 170 * MIN);
+  assert.equal(info().nextAt, now + 230 * MIN);
   assert.equal(info().count, 2);
   await tap("undo");
   assert.equal(info().last.kind, "pending");
@@ -521,23 +565,13 @@ test("reset is in the fix view only, never on the main view", async () => {
   }
 });
 
-test("the ground turns red while a feed is due, and dark at night", async () => {
-  const at = async (ago, hourUTC) => { const base = Date.UTC(2026, 5, 1, hourUTC), p = phone(parse({ feeds: [feed(-ago, base)] }), base);
-    await p.w.load(p.ctx); return p.w.render(p.ctx).args[0].containerBackground.linear[0]; };
-  assert.equal(await at(60, 12), "#1F45B0");
-  assert.equal(await at(200, 12), "#7A2E2A");
-  assert.equal(await at(60, 23), "#05070F");
-  assert.equal(await at(200, 23), "#240C0A");
-});
-
-test("the count line names top-ups in every size but small", async () => {
+test("the lists name top-ups; small and medium count the feeds", async () => {
   const noon = Date.UTC(2026, 5, 1, 12), top = { ...feed(-200, noon), kind: "topup" };
   const { w, ctx } = phone(parse({ feeds: [feed(-260, noon), top, feed(-60, noon)] }), noon);
   await w.load(ctx);
   for (const family of ["small", "medium", "large", "extraLarge", "extraWide"]) {
     const tree = JSON.stringify(w.render({ ...ctx, family }));
-    assert.match(tree, family !== "small" ? /"2 feeds · 1 top-up"/ : /"2 feeds today"/);
-    if (family === "small") assert.doesNotMatch(tree, /1 top-up/);
+    assert.match(tree, family === "small" ? /"2 feeds today"/ : family === "medium" ? /"2"/ : /"2 feeds · 1 top-up"/);
     assert.equal(/ · Top-up/.test(tree), !["small", "medium"].includes(family));
   }
 });
