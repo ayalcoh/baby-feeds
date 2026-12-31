@@ -145,7 +145,8 @@ const doneBtn = (i, h, o = {}) => (i.paused ? quiet : main)("Done", "end", {}, {
 
 // Between feeds: a side starts a feed, the next side filled. While feeding: "Done" ends it, beside pause or resume.
 const buttons = (i, h, wide, fixOn) => HStack({ spacing: 8, maxWidth: "infinity" },
-  i.feeding ? (wide ? [doneBtn(i, h), pauseBtn(i, h)] : [doneBtn(i, h, { font: 13, padding: { horizontal: 4 } }), pauseBtn(i, h, { font: 13, width: 68, padding: { horizontal: 2 } })])
+  // Pause has a fixed width that also holds "Resume". Done takes all the rest, so it is always the larger one.
+  i.feeding ? [doneBtn(i, h), pauseBtn(i, h, wide ? { width: 82, maxWidth: undefined } : { font: 13, width: 68, maxWidth: undefined, padding: { horizontal: 4 } })]
     : ["L", "R"].map(s => (s === i.nextSide ? main : quiet)(SIDE[s], "feed", { side: s }, { height: h, maxWidth: "infinity", padding: { horizontal: 8 } })),
   wide ? wifeLink(i, h, true) : null, i.canFix && !fixOn ? fixBtn(h) : null);
 
@@ -440,7 +441,9 @@ widget = {
     // Medium: the ring is the picture. Beside it only the time, the side and one row of controls. The fix view takes the whole card.
     if (f === "medium") return VStack({ ...base, ...slide }, HStack({ spacing: 16, ...FULL, id: fixOn ? "fix" : "main", transition: "opacity", animation: { curve: "snappy", value: fixOn ? 1 : 0 } },
       fixOn ? mediumFix(i) : [ring(H - 40, 10, i, 20),
-        ZStack({ align: "topTrailing", ...FULL }, VStack({ align: "leading", spacing: 0, ...FULL }, head(i, false), Spacer({ minLength: 4 }), buttons(i, 32, false, false)), wifeLink(i, 32, false))]));
+        ZStack({ align: "topTrailing", ...FULL }, VStack({ align: "leading", spacing: 0, ...FULL }, head(i, false), Spacer({ minLength: 4 }), buttons(i, 32, false, i.feeding)),
+          // While feeding the pencil stands under the chat icon, so Done gets its room.
+          i.feeding ? VStack({ spacing: 8, width: 32 }, wifeLink(i, 32, false), fixBtn(32)) : wifeLink(i, 32, false))]));
     const top = d => HStack({ spacing: 16, height: d, maxWidth: "infinity" }, ring(d, d < 110 ? 8 : 10, i, d < 110 ? 15 : 20), head(i, true));
     const body = avail => rowsList(ctx, i, avail);
     if (fixOn) return VStack(base, top(96), Spacer({ minLength: 4 }), fixView(i));
