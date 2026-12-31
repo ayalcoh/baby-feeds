@@ -123,6 +123,7 @@ Widgets cannot ring, so the server schedules a push through [ntfy](https://docs.
 1. Make a secret topic name in a local terminal: `openssl rand -hex 24`. Anyone who has it can read and send alerts, so keep it out of chat and code.
 2. Save it in Vercel as the sensitive variable `ALERT_TOPIC` (Production), or a different one as `PREVIEW_ALERT_TOPIC` (Preview), and redeploy. With no topic, no alert is sent.
 3. On each phone install the ntfy app, subscribe to that topic, and allow notifications with sound. Allow ntfy in the Sleep focus too, or the night alert stays silent.
+4. One parent wants no sound? On that phone turn off **Sounds** for ntfy in iOS Settings, Notifications, or skip the ntfy app there. The other phone still rings.
 
 ## Server setup (Vercel)
 
