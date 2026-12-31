@@ -1,6 +1,6 @@
 # Feeding Clock
 
-You are on `on-demand`: where new work happens. Finished work goes to `main` after the owner approves it. See [Branches](#branches).
+You are on `main`: what is live. Pushing here deploys the server to production. See [Branches](#branches).
 
 A shared breastfeeding log for two parents: one server and one iPhone Home Screen widget, which both phones run from this repo.
 
