@@ -1,11 +1,20 @@
 {
   "rewrites": [
-    { "source": "/alerts", "destination": "/api/alerts" },
-    { "source": "/alerts/:file(sw|app|icon)", "destination": "/api/alerts?file=:file" }
+    {
+      "source": "/stop",
+      "destination": "/api/stop"
+    }
   ],
   "functions": {
     "api/ring.js": {
-      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "next-feed", "retryAfterSeconds": 30, "maxDeliveries": 10 }]
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "night-repeat",
+          "retryAfterSeconds": 30,
+          "maxDeliveries": 5
+        }
+      ]
     }
   }
 }

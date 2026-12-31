@@ -14,6 +14,7 @@ A shared breastfeeding log for two parents: one server and one iPhone Home Scree
 | `main` | What both phones run now. Pushing to it deploys the server to production. | Live. Changes only after the owner has tested and approved them |
 | `feeding-newborn` | The first phase: a feed every 3 hours from the start of the last regular feed, day and night. Kept so its widget can be installed again at any time. | Frozen, no new features |
 | `on-demand` | The next phase. From 08:00 to 22:00, feeding is on demand, with a gentle reminder once 4 hours have passed since the last feed. From 22:00 to 08:00, a feed is mandatory every 4 hours. | New work happens here. Live in `main` since 2026-12-31, as a second widget, `Feeding On Demand`, on the same log |
+| `web-push-alert` | Our own web push instead of ntfy, with a setup page. It cannot sound on silent. Never tried on an iPhone. | Fallback, not in `main` |
 | `claude/zen-edison-fbbesh` | Side, start and end for each feed, and the widget in Hebrew. | Old, all in `main` |
 | `feature/top-ups-milestones` | Top-ups that keep the earlier reminder, and celebrations by feed count. | Old, all in `main` |
 | `fix/small-widget-controls` | Compact layout, with separate Undo and Reset in the small widget. | Old, all in `main` |
@@ -126,20 +127,16 @@ Every POST returns the full updated log.
 
 ## Alert with sound
 
-Widgets cannot ring, so the server sends its own web push 4 hours after the start of the last regular feed. No other app or paid service is used. Every new feed moves it, and so do undo, delete and time fixes.
+Widgets cannot ring, so the server schedules a push through [ntfy](https://docs.ntfy.sh/publish/#scheduled-delivery) for 4 hours after the start of the last regular feed. Every new feed moves it; undo, delete and time fixes move or cancel it. From 22:00 to 08:00 (Israel time) it says "Wake to feed", by day "Maybe offer a feed". It holds no name, side or feed times.
 
-- By day it rings once ("maybe offer a feed"). From 22:00 to 08:00 (Israel time) it rings every 2 minutes, for about half an hour, until a parent taps it or a feed starts. A day alert with no feed after it rings again from 22:00.
-- **On silent the iPhone does not play the sound.** A web push cannot get past the silent switch or a Focus. At night leave the sound on and allow "התראת הנקה" in the Sleep focus.
+**At night it keeps ringing.** After the first alert it rings every minute, 10 rings in all, and then 3 more, 7 minutes apart, until a feed starts or a parent taps the alert. The tap opens a page (`/stop`) that stops this alert only and logs no feed. A day alert with no feed after it starts to ring at 22:00.
 
-Set up one phone:
+The repeats wait on a free [Vercel queue](https://vercel.com/docs/queues/pricing), one at a time. Before each ring `api/ring.js` reads the log, so a new, edited or deleted feed ends them. They are not faster because ntfy can [limit what it passes on to phones](https://docs.ntfy.sh/config/#firebase-fcm) without a paid plan: 10 messages at once for a topic, then one every 6 minutes, and also per sender address, which our server shares with other Vercel projects. It drops the rest without an error, so a ring can go missing: keep a normal alarm for a feed that must not be missed.
 
-1. Ask Claude (with the Feeding Clock connector) for the alert link. `alert_link` makes one that works for 48 hours. Anyone who has it can add a phone to the alerts, but cannot read or change the log.
-2. Open it in Safari on the iPhone, Share, Add to Home Screen.
-3. Open the new icon, turn the alert on, and allow notifications. Then press the test button and lock the phone.
-
-The same page turns the alert off on that phone only.
-
-How it works: each new start puts one delayed message on a [Vercel queue](https://vercel.com/docs/queues) (1,000,000 operations a month are free on Hobby). When it arrives, `api/ring.js` reads the log again and rings only if that feed is still the last. The phones are in a private Blob file, `alerts/<id>.json`. The push keys and the link's signature come from `HOUSEHOLD_ID`, so there is no variable to set. If `HOUSEHOLD_ID` changes, each phone must be set up again.
+1. Make a secret topic name in a local terminal: `openssl rand -hex 24`. Anyone who has it can read and send alerts, so keep it out of chat and code.
+2. Save it in Vercel as the sensitive variable `ALERT_TOPIC` (Production), or a different one as `PREVIEW_ALERT_TOPIC` (Preview), and redeploy. With no topic, no alert is sent.
+3. On each phone install the ntfy app, subscribe to that topic, and allow notifications with sound. Allow ntfy in the Sleep focus too, or the night alert stays silent.
+4. One parent wants no sound? On that phone turn off **Sounds** for ntfy in iOS Settings, Notifications, or skip the ntfy app there. The other phone still rings.
 
 ## Server setup (Vercel)
 
