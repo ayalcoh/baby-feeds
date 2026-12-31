@@ -1,6 +1,6 @@
 # Feeding Clock
 
-You are on `on-demand`: where new work happens. Its widget and alert are built and on trial, and are not in `main` yet. See [Branches](#branches).
+You are on `on-demand`: where new work happens. Finished work goes to `main` after the owner approves it. See [Branches](#branches).
 
 A shared breastfeeding log for two parents: one server and one iPhone Home Screen widget, which both phones run from this repo.
 
@@ -13,7 +13,7 @@ A shared breastfeeding log for two parents: one server and one iPhone Home Scree
 |---|---|---|
 | `main` | What both phones run now. Pushing to it deploys the server to production. | Live. Changes only after the owner has tested and approved them |
 | `feeding-newborn` | The first phase: a feed every 3 hours from the start of the last regular feed, day and night. Kept so its widget can be installed again at any time. | Frozen, no new features |
-| `on-demand` | The next phase. From 08:00 to 22:00, feeding is on demand, with a gentle reminder once 4 hours have passed since the last feed. From 22:00 to 08:00, a feed is mandatory every 4 hours. | New work happens here. On trial as a second widget, `Feeding On Demand`, on the same log |
+| `on-demand` | The next phase. From 08:00 to 22:00, feeding is on demand, with a gentle reminder once 4 hours have passed since the last feed. From 22:00 to 08:00, a feed is mandatory every 4 hours. | New work happens here. Live in `main` since 2026-12-31, as a second widget, `Feeding On Demand`, on the same log |
 | `claude/zen-edison-fbbesh` | Side, start and end for each feed, and the widget in Hebrew. | Old, all in `main` |
 | `feature/top-ups-milestones` | Top-ups that keep the earlier reminder, and celebrations by feed count. | Old, all in `main` |
 | `fix/small-widget-controls` | Compact layout, with separate Undo and Reset in the small widget. | Old, all in `main` |
@@ -92,7 +92,7 @@ Use Node 22 or later, `npm ci`, then `node --test`. The tests use an in-memory s
    - Server changes (`api/`) deploy to production when they reach `main`. Both phones get them right away.
    - Widget changes (`widget/`) reach a phone only after step 2.
 2. **Update each phone from the Claude app:**
-   > Update my Feeding Clock widget from https://github.com/ayalcoh/baby-feeds. Use the repo's `widget/` files as they are, and connect to the Baby-feeds-opal MCP connector. Keep all credentials outside the widget.
+   > Update my Feeding On Demand widget from https://github.com/ayalcoh/baby-feeds, branch main. Use the repo's `widget/` files as they are, and connect to the Baby-feeds-opal MCP connector. Keep all credentials outside the widget.
 3. **If the app's Claude changed the code** to pass its widget checks (it says so), copy the published `widget.js` back into the repo. Otherwise the repo and the phones drift apart.
 
 If you change the server's reply format, change `widget/widget.js` in the same commit. See `CLAUDE.md` for the rules.
@@ -124,7 +124,7 @@ A feed: `at` = start, `end` = end (missing while feeding or if never set), `t` =
 
 Every POST returns the full updated log.
 
-## Alert with sound (on-demand, not live yet)
+## Alert with sound
 
 Widgets cannot ring, so the server schedules a push through [ntfy](https://docs.ntfy.sh/publish/#scheduled-delivery) for 4 hours after the start of the last regular feed. Every new feed moves it; undo, delete and time fixes move or cancel it. From 22:00 to 08:00 (Israel time) it says "Wake to feed", by day "Maybe offer a feed". It holds no name, side or feed times.
 

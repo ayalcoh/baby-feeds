@@ -4,7 +4,7 @@ Feeding Clock is a shared breastfeeding log for two parents. There are two parts
 
 ## Branches
 
-- Do new work on `on-demand`. Its feeding rules are in the README. The widget is on trial as a second one, `Feeding On Demand`, and is not in `main`.
+- Do new work on `on-demand`. Its feeding rules are in the README. Its widget is a second one, `Feeding On Demand`; the first, `Feeding Clock`, comes from `feeding-newborn`.
 - `feeding-newborn` is frozen: no new features.
 - `main` deploys to production. Don't push or merge to it without the owner's test and approval.
 - Both branches share one production server and one feed log. A change under `api/` or `lib/` must keep the `feeding-newborn` widget working.
