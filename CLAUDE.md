@@ -41,8 +41,11 @@ The server uses `HOUSEHOLD_ID` for storage and legacy access. `api/mcp.js` accep
 
 ## `lib/alert.js`: the push alert
 
-- 4 hours after the start of the last regular feed, day and night, through ntfy (one scheduled message, replaced or cancelled when that start changes). It runs after the log is saved and must never fail a write.
-- `ALERT_TOPIC` (production) and `PREVIEW_ALERT_TOPIC` are secrets, like the keys. Without one, no alert is sent. Keep names, sides and other details out of the alert: ntfy is an outside service.
+- 4 hours after the start of the last regular feed, day and night, as our own web push from a delayed Vercel queue message (`api/ring.js`, trigger in `vercel.json`). Queued messages are never cancelled: `ring` reads the log and drops old ones. It runs after the log is saved and must never fail a write.
+- The page is `/alerts` (`api/alerts.js`, `lib/alert-page.js`). A phone joins with a signed 48-hour link from the connector's `alert_link`. After that its push address is its key, so never log or show it. A GET changes nothing.
+- All keys are derived from `HOUSEHOLD_ID`. The owner wants no paid service and no keys to copy.
+- Only `*.push.apple.com` addresses are accepted, so that nobody can make the server call another host.
+- Keep names, sides and other details out of the alert text: it shows on the locked phone.
 
 ## Constants worth knowing
 

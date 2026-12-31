@@ -1,0 +1,11 @@
+{
+  "rewrites": [
+    { "source": "/alerts", "destination": "/api/alerts" },
+    { "source": "/alerts/:file(sw|app|icon)", "destination": "/api/alerts?file=:file" }
+  ],
+  "functions": {
+    "api/ring.js": {
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "next-feed", "retryAfterSeconds": 30, "maxDeliveries": 10 }]
+    }
+  }
+}

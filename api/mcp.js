@@ -2,6 +2,7 @@ import { storageConfig } from "../lib/storage.js";
 import { timingSafeEqual } from "node:crypto";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { createServer } from "../lib/connector.js";
+import { alertLink } from "../lib/alert.js";
 import { read, write, alert } from "./feeds.js";
 
 const validKey = key => typeof key === "string" && /^[A-Za-z0-9_-]{43,128}$/.test(key);
@@ -38,4 +39,4 @@ export function makeHandler(store, env) {
   };
 }
 
-export default makeHandler({ read, write, alert }, process.env);
+export default makeHandler({ read, write, alert, alertLink: () => alertLink(process.env) }, process.env);
