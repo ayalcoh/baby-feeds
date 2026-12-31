@@ -1,9 +1,28 @@
 # Feeding Clock
 
+You are on `feeding-newborn`: the frozen first phase, a feed every 3 hours. See [Branches](#branches).
+
 A shared breastfeeding log for two parents: one server and one iPhone Home Screen widget, which both phones run from this repo.
 
 - **`api/feeds.js`**: the server, a Vercel Function that stores the log in a private Vercel Blob store. Pushing to `main` deploys it.
 - **`widget/`**: the Claude Home Screen widget both phones run (`widget.js` + `widget.json`), in English (the message to send is in Hebrew). It reads and writes through the Feeding Clock connector, so no key is in the code, and it reloads in the background. Tap the moon ring to load the other phone's changes at once. It shows which side is next and when the next feed is due (3 hours from the start of the last regular feed), a live timer, and today’s totals (Israel time). The card is blue by day, near-black with dim amber from 21:00 to 5:00, and red while a feed is due. The main view has only the side buttons, a message icon and a pencil; time fixes, undo and reset are in the pencil's fix view.
+
+## Branches
+
+| Branch | What it is | Status |
+|---|---|---|
+| `main` | What both phones run now. Pushing to it deploys the server to production. | Live. Changes only after the owner has tested and approved them |
+| `feeding-newborn` | The first phase: a feed every 3 hours from the start of the last regular feed, day and night. Kept so its widget can be installed again at any time. | Frozen, no new features |
+| `on-demand` | The next phase. From 08:00 to 22:00, feeding is on demand, with a gentle reminder once 4 hours have passed since the last feed. From 22:00 to 08:00, a feed is mandatory every 4 hours. | New work happens here. The rules are planned, not implemented yet |
+| `claude/zen-edison-fbbesh` | Side, start and end for each feed, and the widget in Hebrew. | Old, all in `main` |
+| `feature/top-ups-milestones` | Top-ups that keep the earlier reminder, and celebrations by feed count. | Old, all in `main` |
+| `fix/small-widget-controls` | Compact layout, with separate Undo and Reset in the small widget. | Old, all in `main` |
+| `feature/mcp-connector` | The connector (`api/mcp.js`) and the widget that uses it, separate preview storage, and counts from midnight in Israel. | Old, all in `main` |
+| `delete-feed` | Drops feeds started by mistake, and deletes a single feed. | Old, all in `main` (squashed, #1) |
+
+`feeding-newborn` and `on-demand` were both created from `main` at `de4bac0`. They share one production server and one feed log, so a change under `api/` or `lib/` must keep the `feeding-newborn` widget working.
+
+To install the first-phase widget again, name the `feeding-newborn` branch in the message to the Claude app (see [Making a change](#making-a-change)).
 
 ## How a feed is logged
 
@@ -61,8 +80,8 @@ Use Node 22 or later, `npm ci`, then `node --test`. The tests use an in-memory s
 
 ## Making a change
 
-1. **Write it in Claude Code** (or any editor) and push to `main`.
-   - Server changes (`api/`) deploy to production when you push. Both phones get them right away.
+1. **Write it in Claude Code** (or any editor) and push to `on-demand`. It goes to `main` only after the owner has tested and approved it.
+   - Server changes (`api/`) deploy to production when they reach `main`. Both phones get them right away.
    - Widget changes (`widget/`) reach a phone only after step 2.
 2. **Update each phone from the Claude app:**
    > Update my Feeding Clock widget from https://github.com/ayalcoh/baby-feeds. Use the repo's `widget/` files as they are, and connect to the Baby-feeds-opal MCP connector. Keep all credentials outside the widget.
