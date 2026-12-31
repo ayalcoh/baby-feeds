@@ -116,6 +116,14 @@ A feed: `at` = start, `end` = end (missing while feeding or if never set), `t` =
 
 Every POST returns the full updated log.
 
+## Alert with sound (on-demand, not live yet)
+
+Widgets cannot ring, so the server schedules a push through [ntfy](https://docs.ntfy.sh/publish/#scheduled-delivery) for 4 hours after the start of the last regular feed. Every new feed moves it; undo, delete and time fixes move or cancel it. From 22:00 to 08:00 (Israel time) it says "Wake to feed", by day "Maybe offer a feed". It holds no name, side or feed times.
+
+1. Make a secret topic name in a local terminal: `openssl rand -hex 24`. Anyone who has it can read and send alerts, so keep it out of chat and code.
+2. Save it in Vercel as the sensitive variable `ALERT_TOPIC` (Production), or a different one as `PREVIEW_ALERT_TOPIC` (Preview), and redeploy. With no topic, no alert is sent.
+3. On each phone install the ntfy app, subscribe to that topic, and allow notifications with sound. Allow ntfy in the Sleep focus too, or the night alert stays silent.
+
 ## Server setup (Vercel)
 
 - Environment variable `HOUSEHOLD_ID`: the secret household ID.

@@ -15,9 +15,11 @@
 // A feed: at = start, end = end (missing while feeding or if never set), t = when it was logged.
 // pauses = [[from, to], ...] and pausedAt = start of the running pause, both optional.
 import { createStorage } from "../lib/storage.js";
+import { createAlert } from "../lib/alert.js";
 
 const storage = createStorage(process.env);
 export const householdId = storage.id;
+export const alert = createAlert(process.env);
 const KEEP = 200;
 const MIN = 60 * 1000;
 const UNDO_MS = 15 * MIN;
@@ -209,9 +211,9 @@ export default async function handler(req, res) {
     const method = TEST && req.query.test === "1" ? "POST" : req.method;
     if (method === "GET") return res.status(200).json(view(d, now));
     if (method !== "POST") return res.status(405).json({ error: "method" });
-    const changed = apply(d, req.query, now);
+    const before = d.feeds, changed = apply(d, req.query, now);
     if (changed === "bad") return res.status(400).json({ error: "op" });
-    if (changed) await write(d);
+    if (changed) { await write(d); await alert(before, d.feeds, now); }
     return res.status(200).json(view(d, now));
   } catch (e) {
     console.error(e);

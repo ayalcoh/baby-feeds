@@ -39,6 +39,11 @@ The server uses `HOUSEHOLD_ID` for storage and legacy access. `api/mcp.js` accep
 - Writes run after taps. Preserve the log until acknowledged. Respect confirmation, expiry and manual refresh fallback.
 - Run `node --test` before pushing. Verify the result in the Claude app on a separate test widget before switching phones. Bring any checker fixes back to the repository without including secrets.
 
+## `lib/alert.js`: the push alert
+
+- 4 hours after the start of the last regular feed, day and night, through ntfy (one scheduled message, replaced or cancelled when that start changes). It runs after the log is saved and must never fail a write.
+- `ALERT_TOPIC` (production) and `PREVIEW_ALERT_TOPIC` are secrets, like the keys. Without one, no alert is sent. Keep names, sides and other details out of the alert: ntfy is an outside service.
+
 ## Constants worth knowing
 
 - Feed interval: `INTERVAL = 3h` (start to start), in `widget.js`.
