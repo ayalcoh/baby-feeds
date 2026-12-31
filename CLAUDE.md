@@ -2,6 +2,14 @@
 
 Feeding Clock is a shared breastfeeding log for two parents. There are two parts, and they have different rules.
 
+## Branches
+
+- Do new work on `on-demand`. Its feeding rules are in the README and are not implemented yet.
+- `feeding-newborn` is frozen: no new features.
+- `main` deploys to production. Don't push or merge to it without the owner's test and approval.
+- Both branches share one production server and one feed log. A change under `api/` or `lib/` must keep the `feeding-newborn` widget working.
+- Keep the line at the top of the README that names the branch correct on each branch.
+
 ## Keep credentials out of the widget
 
 The server uses `HOUSEHOLD_ID` for storage and legacy access. `api/mcp.js` accepts separate Bearer credentials from Claude connector settings. Never include any of these values in code, logs, test fixtures or prompts. See README for rollout and revocation.
